@@ -101,6 +101,17 @@ input, select, textarea {
 }
 input:focus, select:focus { outline: 2px solid rgba(232,179,75,.55); outline-offset: 1px; }
 input[type="checkbox"] { width: auto; accent-color: var(--accent); }
+/* Especializaciones de una rama: una fila compacta por especialización,
+   nombre a la izquierda y desplegable de nivel a la derecha. */
+.spec-fila {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 5px 0; border-bottom: 1px solid var(--line-soft);
+}
+.spec-fila:last-of-type { border-bottom: 0; }
+.spec-nivel { flex: none; width: 92px; }
+.spec-nivel select { padding: 7px 10px; }
+.spec-con-nivel { color: var(--accent); font-weight: 700; }
+button.quitar-rama { margin-top: 0; padding: 6px 12px; font-size: .85rem; }
 button {
   background: linear-gradient(180deg, var(--accent), var(--accent-2));
   color: #221605; border: 0; border-radius: 11px; padding: 11px 18px;

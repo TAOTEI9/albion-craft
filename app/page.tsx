@@ -3,7 +3,7 @@
 export const dynamic = "force-dynamic";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PERFIL_POR_DEFECTO, type Perfil } from "@/lib/profile";
+import { PERFIL_POR_DEFECTO, type NivelRama, type Perfil } from "@/lib/profile";
 import AdSlot from "@/components/AdSlot";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
@@ -770,6 +770,31 @@ function NivelSelect({ valor, alCambiar, desactivado }: { valor: number; alCambi
   );
 }
 
+// Una rama con todas sus especializaciones y el nivel de cada una, para
+// rellenarlas de una vez en el mismo apartado sin abrir un bloque por
+// especialización. Por debajo sigue siendo la lista plana de siempre
+// (una entrada por especialización con nivel), que es lo que lee el motor.
+type GrupoRama = { rama: string; maestria: number; specs: Record<string, number> };
+
+function agruparNiveles(niveles: NivelRama[]): GrupoRama[] {
+  const grupos: GrupoRama[] = [];
+  for (const n of niveles) {
+    let g = n.rama ? grupos.find((x) => x.rama === n.rama) : undefined;
+    if (!g) { g = { rama: n.rama, maestria: 0, specs: {} }; grupos.push(g); }
+    g.maestria = Math.max(g.maestria, n.maestria || 0);
+    if (n.especializacion) g.specs[n.especializacion] = Math.max(g.specs[n.especializacion] ?? 0, n.nivelSpec || 0);
+  }
+  return grupos;
+}
+
+function aplanarGrupos(grupos: GrupoRama[]): NivelRama[] {
+  return grupos.flatMap((g) => {
+    const conNivel = Object.entries(g.specs).filter(([, v]) => v > 0);
+    if (!conNivel.length) return [{ rama: g.rama, maestria: g.maestria, especializacion: "", nivelSpec: 0 }];
+    return conNivel.map(([especializacion, nivelSpec]) => ({ rama: g.rama, maestria: g.maestria, especializacion, nivelSpec }));
+  });
+}
+
 function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
   perfil: Perfil; setPerfil: (p: Perfil) => void; setAviso: (s: string) => void; alGuardar: (p: Perfil) => void;
 }) {
@@ -833,35 +858,60 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
       </>)}
 
       <h2>Maestría y especialización</h2>
-      <p className="muted">Elige rama, maestría y especialización de las listas, sin teclear nombres. Bajan el foco que gastas por unidad (maestría +30 de eficiencia por nivel, especialización propia +280) y suben los puntos de calidad, así que con la calidad esperada activada también sube el precio esperado del equipo. El retorno no cambia. Al aplicar, míralo en «foco/ud», «plata/foco» y el desglose de calidades de cada objeto.</p>
-      {perfil.niveles.map((n, i) => {
-        const ramaInfo = ramas.find((r) => r.codigo === n.rama);
-        const cambiar = (cambios: Partial<typeof n>) => {
-          const l = [...perfil.niveles]; l[i] = { ...n, ...cambios }; set({ niveles: l });
+      <p className="muted">Elige una rama y pon, en el mismo apartado, tu maestría y el nivel de cada especialización de esa rama (pasteles, sopas, guisos…), sin abrir un bloque por cada una. Bajan el foco que gastas por unidad (maestría +30 de eficiencia por nivel, especialización propia +280, las demás de la rama +30) y suben los puntos de calidad, así que con la calidad esperada activada también sube el precio esperado del equipo. El retorno no cambia. Al aplicar, míralo en «foco/ud», «plata/foco» y el desglose de calidades de cada objeto.</p>
+      {(() => {
+        const grupos = agruparNiveles(perfil.niveles);
+        const guardar = (gs: GrupoRama[]) => set({ niveles: aplanarGrupos(gs) });
+        return (<>
+      {grupos.map((g, i) => {
+        const ramaInfo = ramas.find((r) => r.codigo === g.rama);
+        const cambiar = (cambios: Partial<GrupoRama>) => {
+          const gs = [...grupos]; gs[i] = { ...g, ...cambios }; guardar(gs);
         };
+        const filas = [...(ramaInfo?.especializaciones ?? [])];
+        for (const valor of Object.keys(g.specs)) {
+          if (!filas.some((f) => f.valor === valor)) filas.push({ valor, nombre: valor });
+        }
+        const conNivel = filas.filter((f) => (g.specs[f.valor] ?? 0) > 0).length;
         return (
         <div className="card" key={i}>
+          <div className="row">
+            <strong>{ramaInfo?.nombre ?? (g.rama || "Rama nueva")}</strong>
+            <button className="secundario quitar-rama" onClick={() => guardar(grupos.filter((_, j) => j !== i))}>Quitar rama</button>
+          </div>
           <label>Rama</label>
-          <select value={n.rama} onChange={(e) => cambiar({ rama: e.target.value, especializacion: "", nivelSpec: 0 })}>
+          <select value={g.rama} onChange={(e) => cambiar({ rama: e.target.value, specs: {} })}>
             <option value="">Elige una rama…</option>
-            {ramas.map((r) => <option key={r.codigo} value={r.codigo}>{r.nombre}</option>)}
-            {n.rama && !ramaInfo && <option value={n.rama}>{n.rama}</option>}
+            {ramas.map((r) => (
+              <option key={r.codigo} value={r.codigo}
+                disabled={r.codigo !== g.rama && grupos.some((x, j) => j !== i && x.rama === r.codigo)}>
+                {r.nombre}
+              </option>
+            ))}
+            {g.rama && !ramaInfo && <option value={g.rama}>{g.rama}</option>}
           </select>
-          <label>Maestría (0–100)</label>
-          <NivelSelect valor={n.maestria} alCambiar={(v) => cambiar({ maestria: v })} />
-          <label>Especialización (objeto)</label>
-          <select value={n.especializacion} disabled={!ramaInfo}
-            onChange={(e) => cambiar({ especializacion: e.target.value, nivelSpec: e.target.value ? n.nivelSpec : 0 })}>
-            <option value="">{ramaInfo ? "Sin especialización" : "Elige primero la rama"}</option>
-            {(ramaInfo?.especializaciones ?? []).map((s) => <option key={s.valor} value={s.valor}>{s.nombre}</option>)}
-          </select>
-          <label>Nivel de especialización (0–100)</label>
-          <NivelSelect valor={n.nivelSpec} desactivado={!n.especializacion} alCambiar={(v) => cambiar({ nivelSpec: v })} />
-          <button className="secundario" onClick={() => set({ niveles: perfil.niveles.filter((_, j) => j !== i) })}>Quitar rama</button>
+          <div className="spec-fila">
+            <span>Maestría de la rama</span>
+            <span className="spec-nivel"><NivelSelect valor={g.maestria} alCambiar={(v) => cambiar({ maestria: v })} /></span>
+          </div>
+          <label>Especializaciones de la rama: tu nivel en cada una{conNivel ? ` (${conNivel} con nivel)` : ""}</label>
+          {!g.rama && <p className="muted">Elige primero la rama y aquí saldrán todas sus especializaciones para poner el nivel de cada una.</p>}
+          {g.rama && !ramaInfo && <p className="muted">Cargando especializaciones…</p>}
+          {filas.map((s) => (
+            <div className="spec-fila" key={s.valor}>
+              <span className={(g.specs[s.valor] ?? 0) > 0 ? "spec-con-nivel" : undefined}>{s.nombre}</span>
+              <span className="spec-nivel">
+                <NivelSelect valor={g.specs[s.valor] ?? 0}
+                  alCambiar={(v) => cambiar({ specs: { ...g.specs, [s.valor]: v } })} />
+              </span>
+            </div>
+          ))}
         </div>
         );
       })}
-      <button className="secundario" onClick={() => set({ niveles: [...perfil.niveles, { rama: "", maestria: 0, especializacion: "", nivelSpec: 0 }] })}>Añadir rama</button>
+      <button className="secundario" onClick={() => guardar([...grupos, { rama: "", maestria: 0, specs: {} }])}>Añadir otra rama</button>
+        </>);
+      })()}
       <br />
       <button onClick={aplicar}>Aplicar y recalcular</button>
 
