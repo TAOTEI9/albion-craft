@@ -133,6 +133,7 @@ export type ResultadoCraft = {
   categoria: string;
   subcategoria: string;
   refinado: boolean;
+  cantidadCraft: number; // unidades que produce un crafteo (comida 10, pociones 5…)
   ciudadBono: string | null;
   lugarCrafteo: Perfil["lugarCrafteo"];
   ciudadCrafteo: string;
@@ -639,6 +640,7 @@ export function calcularCraft(
     categoria: item.categoria,
     subcategoria: item.subcategoria,
     refinado: item.refinado,
+    cantidadCraft: Math.max(1, item.cantidadCraft),
     ciudadBono: item.ciudadBono,
     lugarCrafteo: perfil.lugarCrafteo,
     ciudadCrafteo: principal.ciudadCrafteo,

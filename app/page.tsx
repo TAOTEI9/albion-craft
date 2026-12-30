@@ -19,12 +19,30 @@ function IconoObjeto({ id, nombre, tam = 52 }: { id: string; nombre: string; tam
   );
 }
 
+// Ingredientes de granja y artefactos no están en la base de crafteables:
+// nombre legible a partir del id para la lista de compra y el detalle.
+const INGREDIENTES: Record<string, string> = {
+  TURNIP: "Nabo", MEAT: "Carne", WHEAT: "Trigo", MILK: "Leche", EGG: "Huevo",
+  POTATO: "Patata", CABBAGE: "Col", CORN: "Maíz", PUMPKIN: "Calabaza",
+  BEET: "Remolacha", CARROT: "Zanahoria", BEAN: "Judía", CHICKEN: "Pollo",
+  GOAT: "Cabra", GOOSE: "Ganso", SHEEP: "Oveja", PIG: "Cerdo", COW: "Vaca",
+  FISH: "Pescado", HERB: "Hierba", MUSHROOM: "Seta", FLOUR: "Harina",
+  BUTTER: "Mantequilla", CHEESE: "Queso",
+};
+function nombreMaterial(id: string, nombreEs?: string | null): string {
+  if (nombreEs) return nombreEs;
+  const base = id.replace(/^T\d+_/, "").replace(/@\d+$/, "").replace(/_LEVEL\d+$/, "");
+  if (INGREDIENTES[base]) return INGREDIENTES[base];
+  if (base.startsWith("ARTEFACT_")) return `Artefacto (${base.slice(9).replace(/_/g, " ").toLowerCase()})`;
+  return base.replace(/_/g, " ").toLowerCase();
+}
+
 type Resultado = {
   id: string; nombre: string; nombreEs: string; tier: number; enchant: number; categoria: string;
   ciudadCrafteo: string; esEspecialidad: boolean; retorno: number;
   bonus: { base: number; especialidad: number; foco: number; diario: number; total: number };
-  materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null }[];
-  costeMateriales?: number; costeUnidad: number; tarifaEstacion: number;
+  materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; artefacto?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null }[];
+  costeMateriales?: number; costeUnidad: number; tarifaEstacion: number; plataReceta?: number; cantidadCraft?: number;
   venta: { ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number; ingresoNeto: number };
   beneficioUnidad: number; roi: number; focoReal: number; plataPorFoco: number | null;
   volumenDiario: number | null; unidadesPotenciales: number; potencialDiario: number; factorLimitante: string;
@@ -34,7 +52,218 @@ type Resultado = {
 };
 
 
+// ---------------------------------------------------------------------------
+// Plan de crafteo + lista de compra (solo sesión, no se guarda nada)
+// ---------------------------------------------------------------------------
+
+type LineaCompra = {
+  id: string; nombre: string; ciudad: string; precio: number; edadHoras: number | null;
+  bruta: number; retornoEsperado: number; compra: number; subtotal: number;
+  retornable: boolean; artefacto: boolean;
+};
+
+function calcularPlan(r: Resultado, unidadesPedidas: number) {
+  const porCrafteo = Math.max(1, r.cantidadCraft ?? 1);
+  const crafteos = Math.max(0, Math.ceil(unidadesPedidas / porCrafteo));
+  const unidades = crafteos * porCrafteo;
+  const lineas: LineaCompra[] = r.materiales.map((m) => {
+    const precio = m.precioUnitario ?? (m.cantidadPorUnidad > 0 ? (m.costeBruto ?? 0) / m.cantidadPorUnidad : 0);
+    const bruta = m.cantidadPorUnidad * unidades;
+    const retornable = m.retornable !== false;
+    const retornoEsperado = retornable ? bruta * r.retorno : 0;
+    // Compra neta esperada: lo que hay que comprar contando con reutilizar
+    // lo que devuelve el retorno. Artefactos y no retornables, enteros.
+    const compra = Math.max(0, Math.ceil(bruta - retornoEsperado - 1e-9));
+    return {
+      id: m.id, nombre: nombreMaterial(m.id, m.nombreEs), ciudad: m.ciudadCompra, precio,
+      edadHoras: m.edadHoras, bruta, retornoEsperado, compra,
+      subtotal: compra * precio, retornable, artefacto: Boolean(m.artefacto),
+    };
+  });
+  const costeCompra = lineas.reduce((s, l) => s + l.subtotal, 0);
+  const tarifaTotal = r.tarifaEstacion * unidades;
+  const recetaTotal = (r.plataReceta ?? 0) * unidades;
+  const inversion = costeCompra + tarifaTotal + recetaTotal;
+  const ingresos = r.venta.ingresoNeto * unidades;
+  const beneficio = ingresos - inversion;
+  return {
+    porCrafteo, crafteos, unidades, lineas, costeCompra, tarifaTotal, recetaTotal,
+    inversion, ingresos, beneficio,
+    beneficioUnidad: unidades > 0 ? beneficio / unidades : 0,
+    roi: inversion > 0 ? beneficio / inversion : 0,
+    focoTotal: r.focoReal * unidades,
+    diasVenta: r.volumenDiario && r.volumenDiario > 0 ? unidades / r.volumenDiario : null,
+  };
+}
+
+function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
+  const [modo, setModo] = useState<"cantidad" | "auto">("cantidad");
+  const [cantidad, setCantidad] = useState(100);
+  const [marcadas, setMarcadas] = useState<Record<string, boolean>>({});
+  const [copiado, setCopiado] = useState("");
+
+  // Modo «con mi capital y foco»: máximo viable y qué limita.
+  const limites: { factor: string; unidades: number }[] = [];
+  if (r.costeUnidad > 0) {
+    let u = Math.floor(perfil.capital / r.costeUnidad);
+    while (u > 0 && calcularPlan(r, u).inversion > perfil.capital) u--;
+    while (calcularPlan(r, u + 1).inversion <= perfil.capital) u++;
+    limites.push({ factor: "capital", unidades: u });
+  }
+  if (perfil.usarFoco && r.focoReal > 0) {
+    limites.push({ factor: "foco", unidades: Math.floor(perfil.focoDisponible / r.focoReal) });
+  }
+  if (r.volumenDiario !== null) {
+    limites.push({ factor: "volumen de venta en un día", unidades: Math.floor(r.volumenDiario) });
+  }
+  const limitante = limites.length
+    ? limites.reduce((min, l) => (l.unidades < min.unidades ? l : min))
+    : null;
+  const unidadesAuto = limitante ? Math.max(0, limitante.unidades) : 0;
+  const plan = calcularPlan(r, modo === "auto" ? unidadesAuto : Math.max(0, Math.floor(cantidad) || 0));
+
+  const porCiudad = new Map<string, LineaCompra[]>();
+  for (const l of plan.lineas) {
+    if (!porCiudad.has(l.ciudad)) porCiudad.set(l.ciudad, []);
+    porCiudad.get(l.ciudad)!.push(l);
+  }
+
+  const textoLista = () => {
+    const lineasTxt: string[] = [
+      `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
+      `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · vender en ${r.venta.ciudad} a ${fmt(r.venta.precio)}`,
+      "",
+      "Lista de compra (neta, contando retorno esperado):",
+    ];
+    for (const [ciudad, ls] of porCiudad) {
+      lineasTxt.push(`— ${ciudad}:`);
+      for (const l of ls) lineasTxt.push(`  [ ] ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} = ${fmt(l.subtotal)}`);
+    }
+    lineasTxt.push(
+      "",
+      `Compra total: ${fmt(plan.costeCompra)} · tarifa estación: ${fmt(plan.tarifaTotal)}${plan.recetaTotal > 0 ? ` · plata de receta: ${fmt(plan.recetaTotal)}` : ""} · inversión: ${fmt(plan.inversion)}`,
+      perfil.usarFoco ? `Foco total: ${fmt(plan.focoTotal)}` : "Sin foco",
+      `Ingresos tras impuestos: ${fmt(plan.ingresos)} · beneficio: ${fmt(plan.beneficio)} (${fmt(plan.beneficioUnidad)}/ud, ROI ${(plan.roi * 100).toFixed(0)}%)`,
+      "El retorno es probabilístico: compra neta esperada reutilizando lo devuelto; artefactos sin retorno.",
+    );
+    return lineasTxt.join("\n");
+  };
+
+  const copiar = async () => {
+    const texto = textoLista();
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiado("Lista copiada.");
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = texto; document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+      setCopiado("Lista copiada.");
+    }
+  };
+  const compartir = async () => {
+    if (navigator.share) {
+      try { await navigator.share({ title: `Plan: ${r.nombreEs || r.nombre}`, text: textoLista() }); } catch { /* cancelado */ }
+    } else copiar();
+  };
+
+  return (
+    <div className="plan">
+      <div className="row">
+        <strong>Plan de crafteo</strong>
+        <span className="muted">solo esta visita, no se guarda</span>
+      </div>
+      <div className="plan-modos" role="group" aria-label="Modo del plan">
+        <button className={modo === "cantidad" ? "" : "secundario"} onClick={() => setModo("cantidad")}>Cantidad</button>
+        <button className={modo === "auto" ? "" : "secundario"} onClick={() => setModo("auto")}>Con mi capital y foco</button>
+      </div>
+      {modo === "cantidad" ? (
+        <>
+          <label>Unidades a craftear</label>
+          <input type="number" min={1} value={cantidad}
+            onChange={(e) => setCantidad(Math.max(0, Math.floor(Number(e.target.value)) || 0))} />
+        </>
+      ) : (
+        <p className="muted">
+          Máximo viable: <strong>{fmt(unidadesAuto)} ud</strong>
+          {limitante && <> (limita: {limitante.factor})</>} con capital {fmt(perfil.capital)}
+          {perfil.usarFoco && <>, foco {fmt(perfil.focoDisponible)}</>}
+          {r.volumenDiario !== null && <> y volumen {fmt(r.volumenDiario)}/día en {r.venta.ciudad}</>}.
+        </p>
+      )}
+      {plan.unidades === 0 ? (
+        <p className="muted">Con esos límites no sale ni una unidad. Sube el capital/foco en «Mi perfil» o usa el modo Cantidad.</p>
+      ) : (
+        <>
+          <p className="muted">
+            {plan.porCrafteo > 1 && <>{fmt(plan.crafteos)} crafteos de {plan.porCrafteo} = </>}
+            <strong>{fmt(plan.unidades)} ud</strong> en {r.ciudadCrafteo} (retorno {(r.retorno * 100).toFixed(1)}%
+            {r.bonus.diario > 0 && <>, incluye bono diario +{r.bonus.diario}%</>}) ·
+            vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}),
+            neto {fmt(r.venta.ingresoNeto)}/ud tras impuesto {(r.venta.impuesto ?? 0) * 100}%
+            {r.venta.setup ? ` + orden ${((r.venta.setup ?? 0) * 100).toFixed(1)}%` : ""}.
+          </p>
+          <h3>Lista de compra por ciudad</h3>
+          {[...porCiudad.entries()].map(([ciudad, ls]) => (
+            <div key={ciudad}>
+              <div className="row"><strong>{ciudad}</strong>
+                <span className="muted">subtotal {fmt(ls.reduce((s, l) => s + l.subtotal, 0))}</span></div>
+              {ls.map((l) => (
+                <label className="compra" key={l.id}>
+                  <input type="checkbox" checked={Boolean(marcadas[l.id])}
+                    onChange={(e) => setMarcadas({ ...marcadas, [l.id]: e.target.checked })} />
+                  <IconoObjeto id={l.id} nombre={l.nombre} tam={26} />
+                  <span className={marcadas[l.id] ? "comprado" : ""}>
+                    <strong>{fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}) = {fmt(l.subtotal)}
+                    <br /><span className="muted">
+                      necesita {fmt(l.bruta)} en total
+                      {l.retornable
+                        ? <> · retorno esperado {fmt(l.retornoEsperado)} · compra neta {fmt(l.compra)}</>
+                        : <> · sin retorno{l.artefacto ? " (artefacto)" : ""}</>}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          ))}
+          <p className="muted">El retorno es probabilístico: la compra es la neta esperada reutilizando lo que devuelve el crafteo; si la suerte no acompaña puede faltar algo, y los artefactos no retornan nunca. Para el primer lote necesitas los materiales brutos en el inventario.</p>
+          <div className="plan-resumen">
+            <span>Compra <strong>{fmt(plan.costeCompra)}</strong></span>
+            <span>Tarifa estación <strong>{fmt(plan.tarifaTotal)}</strong></span>
+            {plan.recetaTotal > 0 && <span>Plata receta <strong>{fmt(plan.recetaTotal)}</strong></span>}
+            <span>Inversión <strong>{fmt(plan.inversion)}</strong></span>
+            {perfil.usarFoco && <span>Foco <strong>{fmt(plan.focoTotal)}</strong></span>}
+            <span>Ingresos <strong>{fmt(plan.ingresos)}</strong></span>
+            <span>Beneficio <strong className={plan.beneficio >= 0 ? "pos" : "neg"}>{plan.beneficio >= 0 ? "+" : ""}{fmt(plan.beneficio)}</strong> ({fmt(plan.beneficioUnidad)}/ud)</span>
+            <span>ROI <strong>{(plan.roi * 100).toFixed(0)}%</strong></span>
+          </div>
+          {plan.diasVenta !== null && plan.diasVenta > 1 && (
+            <div className="aviso">⚠️ {fmt(plan.unidades)} ud superan el volumen de {r.venta.ciudad} ({fmt(r.volumenDiario ?? 0)}/día, media 7 días): tardarían ~{plan.diasVenta.toFixed(1)} días en venderse ahí{r.volumenTotalMercados != null && r.volumenTotalMercados > (r.volumenDiario ?? 0) && <>; repartiendo entre mercados ({fmt(r.volumenTotalMercados)}/día en total) serían ~{(plan.unidades / r.volumenTotalMercados).toFixed(1)} días</>}.</div>
+          )}
+          {r.volumenDiario === 0 && (
+            <div className="aviso">⚠️ Sin ventas registradas en 7 días en {r.venta.ciudad}: no hay estimación de días de venta en esa ciudad.</div>
+          )}
+          {modo === "cantidad" && plan.inversion > perfil.capital && (
+            <div className="aviso">⚠️ La inversión ({fmt(plan.inversion)}) supera tu capital del perfil ({fmt(perfil.capital)}).</div>
+          )}
+          {modo === "cantidad" && perfil.usarFoco && plan.focoTotal > perfil.focoDisponible && (
+            <div className="aviso">⚠️ Necesitas {fmt(plan.focoTotal)} de foco y en el perfil tienes {fmt(perfil.focoDisponible)}.</div>
+          )}
+          {plan.beneficio < 0 && <div className="aviso">⚠️ Con estos precios el plan pierde plata.</div>}
+          <div className="row">
+            <button className="secundario" onClick={copiar}>Copiar lista</button>
+            <button className="secundario" onClick={compartir}>Compartir</button>
+            {copiado && <span className="muted">{copiado}</span>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+
 function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
+  const [planAbierto, setPlanAbierto] = useState(false);
   return (
     <div className="muted">
       Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
@@ -57,10 +286,15 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       )}
       {perfil.usarFoco && <>Foco real/ud {fmt(r.focoReal)}{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata por foco</>}<br /></>}
       Materiales: {r.materiales.map((m) => (
-        <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {m.nombreEs || m.id} en {m.ciudadCompra}
+        <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {nombreMaterial(m.id, m.nombreEs)} en {m.ciudadCompra}
           {m.precioUnitario !== undefined && <> a {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}) · neto {fmt(m.costeNeto)}{m.retornable === false ? " · sin retorno" : ""}</span>
       ))}
       {r.avisos.length > 0 && <><br />⚠️ {r.avisos.join(" ")}</>}
+      <br />
+      <button className="secundario" onClick={() => setPlanAbierto(!planAbierto)}>
+        {planAbierto ? "Cerrar plan" : "Plan de crafteo y lista de compra"}
+      </button>
+      {planAbierto && <PlanCrafteo r={r} perfil={perfil} />}
     </div>
   );
 }

@@ -153,3 +153,22 @@ button.sugerencia {
 }
 button.sugerencia:hover { border-color: var(--accent-2); filter: none; }
 .buscador .objeto { margin-top: 12px; }
+
+/* Plan de crafteo y lista de compra */
+.plan {
+  margin-top: 14px; padding: 14px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: rgba(0,0,0,.28); color: var(--text);
+}
+.plan h3 { font-family: Georgia, "Times New Roman", serif; margin: 16px 0 6px; font-size: 1.05rem; }
+.plan-modos { display: flex; gap: 8px; flex-wrap: wrap; }
+.plan-modos button { margin-top: 10px; }
+label.compra {
+  display: flex; align-items: flex-start; gap: 10px; margin: 8px 0;
+  color: var(--text); font-size: .95rem; cursor: pointer; line-height: 1.45;
+}
+label.compra input[type="checkbox"] { margin-top: 4px; width: 18px; height: 18px; flex: none; }
+.comprado { text-decoration: line-through; opacity: .55; }
+.plan-resumen {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px;
+  padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: .95rem;
+}
