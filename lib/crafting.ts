@@ -114,7 +114,7 @@ export type CalidadVenta = {
   ingresoNeto: number; // neto si sale esta calidad
   estimado: boolean; // sin precio propio fresco: se usa el de la calidad inferior
   precioAjustado?: boolean; // capado contra el historial de su calidad
-  precioMercadoFino?: boolean; // original >1,5× la media local de su calidad
+  precioMercadoFino?: boolean; // original >1,3× la media local de su calidad
   precioReferenciaHistorica?: number | null;
 };
 
@@ -125,7 +125,7 @@ export type OpcionVenta = {
   precio: number; // precio usado (puede ir capado, ver precioOriginal)
   precioOriginal?: number; // precio AODP sin capar, si difiere del usado
   precioAjustado?: boolean; // capado por anti-atípicos o contra el historial
-  precioMercadoFino?: boolean; // original >1,5× la media local 7d: precio capado a 1,5×
+  precioMercadoFino?: boolean; // original >1,3× la media local 7d: precio capado a 1,3×
   precioViejo?: boolean; // supera la edad máxima del perfil; solo usable en el reparto manual
   fechaPrecio: string | null;
   edadHoras: number | null;
@@ -202,7 +202,7 @@ export type ResultadoCraft = {
     alternativa: OpcionVenta | null;
     precioReferenciaHistorica?: number | null; // precio medio real de venta 7d (AODP)
     precioAjustado?: boolean; // true si el precio se capó por estabilidad/anti-troll
-    avisoMercadoFino?: boolean; // alguna vía comparada superó 1,5× su media local (aviso en fila)
+    avisoMercadoFino?: boolean; // alguna vía comparada superó 1,3× su media local (aviso en fila)
     precioSinValidar?: boolean; // sin ventas registradas 7d: precio no contrastado
   };
   // Vías de venta dentro de la edad máxima del perfil. Son las únicas
@@ -682,8 +682,8 @@ function mediana(valores: number[]): number {
  * app vendía en Caerleon a 1.499 con 33 ventas/día). El cap provisional
  * lo revisa después ajustarVentaAHistorico contra el precio medio real
  * de ese mercado: si el precio original es estable lo restaura, y si
- * supera 1,5× la media local (orden troll o mercado fino) lo capa a
- * ese 1,5×.
+ * supera 1,3× la media local (orden troll o mercado fino) lo capa a
+ * ese 1,3×.
  */
 function candidatosPrecio(
   precios: PrecioCiudad[] | undefined,
@@ -1158,12 +1158,12 @@ export type PrecioMedioMercado = {
  * Anti-troll de precio de venta: una única orden absurda en una ciudad
  * sin competencia (p. ej. 14M por unos zapatos de espectro T4) no es un
  * precio real, y lo mismo vale para una orden de compra disparada en el
- * Black Market. Estabilidad: el precio usado nunca supera 1,5× el
+ * Black Market. Estabilidad: el precio usado nunca supera 1,3× el
  * precio medio al que el objeto se ha vendido de verdad en los últimos
  * 7 días en ESE mercado (historial AODP; sin ventas en ese mercado, la
  * media global). Antes se dejaba pasar hasta 2,5× y una orden cara en
  * un mercado fino inflaba el beneficio un refresco y se desplomaba al
- * siguiente al desaparecer. Si el original supera 1,5× se capa a ese
+ * siguiente al desaparecer. Si el original supera 1,3× se capa a ese
  * nivel y se marca precioMercadoFino para avisar en fila y detalle. La
  * referencia por mercado importa: hay mercados legítimamente caros
  * (guiso de cabra en Lymhurst, media real 3.694 frente a 988 global) y
@@ -1174,7 +1174,7 @@ export type PrecioMedioMercado = {
  * calidad y global).
  *
  * También deshace el cap provisional anti-atípicos (3× mediana entre
- * ciudades) cuando el historial valida el precio original (≤1,5× su
+ * ciudades) cuando el historial valida el precio original (≤1,3× su
  * media local): la ciudad se mantiene con su precio real. Tras
  * capar/restaurar, si la vía alternativa pasa a dar más ingreso neto,
  * se cambia a ella.
@@ -1211,8 +1211,8 @@ export function ajustarVentaAHistorico(
   }
   const referenciaMercado = (ciudad: string) =>
     precioMedioPorMercado?.find((m) => m.ciudad === ciudad) ?? null;
-  // Tope de estabilidad: precio usado ≤1,5× la media local 7d.
-  const TOPE_ESTABILIDAD = 1.5;
+  // Tope de estabilidad: precio usado ≤1,3× la media local 7d.
+  const TOPE_ESTABILIDAD = 1.3;
   const capar = (opcion: OpcionVenta): { opcion: OpcionVenta; capada: boolean } => {
     const factor = 1 - opcion.impuesto - opcion.setup;
     const mercado = referenciaMercado(opcion.ciudad);
@@ -1228,8 +1228,8 @@ export function ajustarVentaAHistorico(
           precioMedioHistorico;
         // Precio que se querría usar: el original sin el cap provisional
         // anti-atípicos. Si el historial de este mercado lo valida
-        // (≤1,5× su media real de esta calidad), se restaura; si no, se
-        // capa a 1,5× la media y se marca mercado fino. Sin precio
+        // (≤1,3× su media real de esta calidad), se restaura; si no, se
+        // capa a 1,3× la media y se marca mercado fino. Sin precio
         // propio (estimado de la calidad inferior) se sigue a la
         // calidad anterior, ya validada/capada.
         const deseado = c.precioOriginal ?? c.precio;
@@ -1330,7 +1330,7 @@ export function ajustarVentaAHistorico(
   const nombreVia = (o: OpcionVenta) =>
     o.esBlackMarket ? "Black Market (venta instantánea)" : o.ciudad;
   const avisoCapada = (o: OpcionVenta) =>
-    `Precio muy por encima de la media, mercado fino: la orden en ${nombreVia(o)}${o.precioOriginal ? ` (${Math.round(o.precioOriginal).toLocaleString("es-ES")})` : ""} supera 1,5× el precio medio real de los últimos 7 días en ese mercado${o.calidadEsperada ? " en alguna calidad" : ""}, así que el ingreso se calcula con el precio capado a 1,5× la media${o.calidadEsperada ? " por calidad" : ""} (${Math.round(o.precio).toLocaleString("es-ES")}${o.calidadEsperada ? " esperado" : ""}) para que el beneficio no se infle con una orden que puede desaparecer.`;
+    `Precio muy por encima de la media, mercado fino: la orden en ${nombreVia(o)}${o.precioOriginal ? ` (${Math.round(o.precioOriginal).toLocaleString("es-ES")})` : ""} supera 1,3× el precio medio real de los últimos 7 días en ese mercado${o.calidadEsperada ? " en alguna calidad" : ""}, así que el ingreso se calcula con el precio capado a 1,3× la media${o.calidadEsperada ? " por calidad" : ""} (${Math.round(o.precio).toLocaleString("es-ES")}${o.calidadEsperada ? " esperado" : ""}) para que el beneficio no se infle con una orden que puede desaparecer.`;
   if (elegida.ciudad !== resultado.venta.ciudad) {
     // Al capar la vía ganadora (o restaurar otra), otra pasa a ser la
     // mejor: se cambia, manteniendo la ciudad solo si tras capar

@@ -88,7 +88,7 @@ Reglas implementadas:
   para poder repartir asumiendo el riesgo; solo se bloquea un mercado
   sin precio nunca. Con ≥3 ciudades, compras <20% de la mediana; las
   ventas >3× la mediana se capan provisionalmente sin excluir la ciudad.
-  Después, en la ruta, el precio de venta usado se capa a 1,5× el precio
+  Después, en la ruta, el precio de venta usado se capa a 1,3× el precio
   medio real de venta de los últimos 7 días en ese mercado (historial
   AODP; con calidad esperada, el capado es por calidad contra el precio
   medio local de esa calidad). Si el original supera ese umbral se marca
