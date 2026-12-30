@@ -59,7 +59,7 @@ export async function POST(req: Request) {
   const factorEstudio = 2.75 * (1 + bonoDiario / 100) * (conFocoEstudio ? 1.59 : 1) * (perfil.premium ? 1.5 : 1);
   const filas = [];
   for (const item of items) {
-    const calc = calcularCraft(item, precios, perfil, { modoVenta: "orden", edadMaxHoras: 72, bonoDiario: bonoDiario ? [{ categoria, valor: bonoDiario }] : [] });
+    const calc = calcularCraft(item, precios, perfil, { modoVenta: "orden", edadMaxHoras: perfil.edadMaxHoras > 0 ? perfil.edadMaxHoras : null, bonoDiario: bonoDiario ? [{ categoria, valor: bonoDiario }] : [] });
     const compra = (precios.get(item.id) ?? []).filter((p) => p.ventaMin > 0 && p.ciudad !== "Black Market").sort((a, b) => a.ventaMin - b.ventaMin)[0];
     const famaEstudio = item.fame * factorEstudio;
     const vias = [];

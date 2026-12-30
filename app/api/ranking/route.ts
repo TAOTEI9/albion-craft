@@ -47,7 +47,7 @@ type Filtros = {
   sinBonoDiario: boolean;
 };
 
-function normalizarFiltros(body: Record<string, unknown>, query: URLSearchParams): Filtros {
+function normalizarFiltros(body: Record<string, unknown>, query: URLSearchParams, edadPerfil: number): Filtros {
   const f = (body.filtros ?? {}) as Record<string, unknown>;
   const leer = (clave: string) => query.get(clave) ?? f[clave];
 
@@ -97,7 +97,7 @@ function normalizarFiltros(body: Record<string, unknown>, query: URLSearchParams
   return {
     tiers: tiers.length ? tiers : [4, 5, 6, 7, 8],
     enchantMax: numero(leer("enchantMax"), 2, 0, 4),
-    edadMaxHoras: edadRaw === null || edadRaw === undefined ? 72 : Number(edadRaw) > 0 ? Number(edadRaw) : null,
+    edadMaxHoras: edadRaw === null || edadRaw === undefined ? (edadPerfil > 0 ? edadPerfil : null) : Number(edadRaw) > 0 ? Number(edadRaw) : null,
     modoVenta: leer("modoVenta") === "instantanea" ? "instantanea" : "orden",
     orden: ordenes[ordenRaw] ?? "potencialDiario",
     limite: numero(leer("limite"), 60, 1, 100),
@@ -131,7 +131,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Cuerpo JSON no válido." }, { status: 400 });
   }
   const perfil = normalizarPerfil(body.perfil ?? body);
-  const filtros = normalizarFiltros(body, new URL(req.url).searchParams);
+  const filtros = normalizarFiltros(body, new URL(req.url).searchParams, perfil.edadMaxHoras);
   const host = HOSTS[perfil.servidor];
   const avisos: string[] = [];
 

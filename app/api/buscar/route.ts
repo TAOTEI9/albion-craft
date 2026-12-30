@@ -170,14 +170,14 @@ export async function POST(req: Request) {
 
   const ahora = new Date();
   const opciones = { modoVenta: "orden" as const, bonoDiario: bono.bonos, ahora };
-  let calculo = calcularCraft(item, preciosResultado.precios, perfil, { ...opciones, edadMaxHoras: 72 });
+  let calculo = calcularCraft(item, preciosResultado.precios, perfil, { ...opciones, edadMaxHoras: perfil.edadMaxHoras > 0 ? perfil.edadMaxHoras : null });
   if (!calculo.ok) {
     // Objeto poco vendido: mejor el cálculo con precios viejos, avisando
     // de su antigüedad, que ningún cálculo.
     const sinFiltro = calcularCraft(item, preciosResultado.precios, perfil, { ...opciones, edadMaxHoras: null });
     if (sinFiltro.ok) {
       calculo = sinFiltro;
-      avisos.push("Sin precios frescos (menos de 72 h) para este objeto o sus materiales: cálculo con los últimos precios registrados, mira la antigüedad de cada uno.");
+      avisos.push(`Sin precios frescos (menos de ${perfil.edadMaxHoras} h) para este objeto o sus materiales: cálculo con los últimos precios registrados, mira la antigüedad de cada uno.`);
     }
   }
 

@@ -115,7 +115,7 @@ export type OpcionVenta = {
 export type OpcionesCalculo = {
   modoVenta?: ModoVenta;
   bonoDiario?: BonoDiario[];
-  /** Descarta precios más viejos que esto. null/0 = sin filtro. Defecto 72. */
+  /** Descarta precios más viejos que esto. null/0 = sin filtro. Defecto 24. */
   edadMaxHoras?: number | null;
   ahora?: Date;
   /** Fallback manual de HO si el mapa no está en zones.json. */
@@ -575,7 +575,7 @@ export function calcularCraft(
   opciones: OpcionesCalculo = {},
 ): CalculoCraft {
   const modoVenta = opciones.modoVenta ?? "orden";
-  const edadMax = opciones.edadMaxHoras === undefined ? 72 : opciones.edadMaxHoras;
+  const edadMax = opciones.edadMaxHoras === undefined ? 24 : opciones.edadMaxHoras;
   const ahora = opciones.ahora ?? new Date();
   const bonoDiario = opciones.bonoDiario ?? [];
   const avisos: string[] = [];

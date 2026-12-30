@@ -102,7 +102,7 @@ Request:
   "filtros": {
     "tiers": [4,5,6,7,8],        // defecto todos
     "enchantMax": 2,              // defecto 2 (0–4); .3/.4 piden más datos AODP
-    "edadMaxHoras": 72,           // defecto 72; 0/null = sin filtro
+    "edadMaxHoras": 24,           // defecto 24; 0/null = sin filtro
     "modoVenta": "orden",         // "orden" | "instantanea"
     "orden": "potencialDiario",   // potencialDiario|beneficioUnidad|roi|plataPorFoco|volumenDiario
     "limite": 60,                 // 1–100

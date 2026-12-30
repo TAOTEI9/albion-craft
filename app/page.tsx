@@ -760,6 +760,17 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
       <input type="number" value={perfil.focoDisponible} onChange={(e) => set({ focoDisponible: Number(e.target.value) })} />
       <label>Tarifa de estación en ciudad (por 100 de nutrición)</label>
       <input type="number" value={perfil.tarifaEstacion} onChange={(e) => set({ tarifaEstacion: Number(e.target.value) })} />
+      <label>Antigüedad máxima de los precios</label>
+      <select value={perfil.edadMaxHoras} onChange={(e) => set({ edadMaxHoras: Number(e.target.value) })}>
+        <option value={6}>Últimas 6 horas</option>
+        <option value={12}>Últimas 12 horas</option>
+        <option value={24}>Últimas 24 horas (recomendado)</option>
+        <option value={48}>Últimas 48 horas</option>
+        <option value={72}>Últimas 72 horas</option>
+        <option value={168}>Última semana</option>
+        <option value={0}>Sin filtro (precios de cualquier edad)</option>
+      </select>
+      <p className="muted">Por defecto solo entran precios de menos de 24 h, para que un precio viejo no encabece el top. Si un mercado lleva días sin datos, amplíalo aquí.</p>
       <label>Dónde crafteas</label>
       <select value={perfil.lugarCrafteo} onChange={(e) => set({ lugarCrafteo: e.target.value as Perfil["lugarCrafteo"] })}>
         <option value="ciudad-bono">Ciudad con bono (recomendado)</option>
