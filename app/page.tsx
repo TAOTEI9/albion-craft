@@ -85,8 +85,12 @@ function calcularPlan(r: Resultado, unidadesPedidas: number) {
     const retornable = m.retornable !== false;
     const retornoEsperado = retornable ? bruta * r.retorno : 0;
     // Compra neta esperada: lo que hay que comprar contando con reutilizar
-    // lo que devuelve el retorno. Artefactos y no retornables, enteros.
-    const compra = Math.max(0, Math.ceil(bruta - retornoEsperado - 1e-9));
+    // lo que devuelve el retorno según el perfil (lugar, especialidad, foco,
+    // bono diario ya van en r.retorno). Artefactos y no retornables, enteros.
+    // Mínimo práctico: los materiales de un crafteo, porque para la primera
+    // tanda hay que tenerlos en el inventario antes de que retorne nada.
+    const minimoPrimerCrafteo = Math.min(bruta, m.cantidadPorUnidad * porCrafteo);
+    const compra = Math.max(0, Math.ceil(Math.max(bruta - retornoEsperado, minimoPrimerCrafteo) - 1e-9));
     return {
       id: m.id, nombre: nombreMaterial(m.id, m.nombreEs), ciudad: m.ciudadCompra, precio,
       edadHoras: m.edadHoras, bruta, retornoEsperado, compra,
@@ -146,11 +150,16 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
       `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · vender en ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (precio esperado según calidad al craftear, estimación)" : ""}`,
       "",
-      "Lista de compra (neta, contando retorno esperado):",
+      `Lista de compra: cantidades A COMPRAR ya descontando el retorno esperado del ${(r.retorno * 100).toFixed(1)}% en ${r.ciudadCrafteo}${r.esEspecialidad ? " (especialidad)" : ""}${perfil.usarFoco ? " con foco" : " sin foco"}${r.bonus.diario > 0 ? ` y bono diario +${r.bonus.diario}%` : ""}:`,
     ];
     for (const [ciudad, ls] of porCiudad) {
       lineasTxt.push(`— ${ciudad}:`);
-      for (const l of ls) lineasTxt.push(`  [ ] ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} = ${fmt(l.subtotal)}`);
+      for (const l of ls) lineasTxt.push(
+        `  [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} = ${fmt(l.subtotal)}` +
+        (l.retornable
+          ? ` (necesita ${fmt(l.bruta)} en total, retorno esperado ${fmt(l.retornoEsperado)})`
+          : ` (sin retorno${l.artefacto ? ", artefacto" : ""})`),
+      );
     }
     lineasTxt.push(
       "",
@@ -224,19 +233,18 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
                     onChange={(e) => setMarcadas({ ...marcadas, [l.id]: e.target.checked })} />
                   <IconoObjeto id={l.id} nombre={l.nombre} tam={26} />
                   <span className={marcadas[l.id] ? "comprado" : ""}>
-                    <strong>{fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}) = {fmt(l.subtotal)}
+                    <strong>A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}) = {fmt(l.subtotal)}
                     <br /><span className="muted">
-                      necesita {fmt(l.bruta)} en total
                       {l.retornable
-                        ? <> · retorno esperado {fmt(l.retornoEsperado)} · compra neta {fmt(l.compra)}</>
-                        : <> · sin retorno{l.artefacto ? " (artefacto)" : ""}</>}
+                        ? <>bruta necesaria {fmt(l.bruta)} − retorno esperado {fmt(l.retornoEsperado)} ({(r.retorno * 100).toFixed(1)}%) = a comprar {fmt(l.compra)}</>
+                        : <>sin retorno{l.artefacto ? " (artefacto)" : ""}: a comprar {fmt(l.compra)}</>}
                     </span>
                   </span>
                 </label>
               ))}
             </div>
           ))}
-          <p className="muted">El retorno es probabilístico: la compra es la neta esperada reutilizando lo que devuelve el crafteo; si la suerte no acompaña puede faltar algo, y los artefactos no retornan nunca. Para el primer lote necesitas los materiales brutos en el inventario.</p>
+          <p className="muted">Las cantidades «A COMPRAR» ya descuentan el retorno esperado de tu perfil en {r.ciudadCrafteo} ({(r.retorno * 100).toFixed(1)}%{r.esEspecialidad ? ", especialidad" : ""}{perfil.usarFoco ? ", con foco" : ", sin foco"}{r.bonus.diario > 0 ? `, bono diario +${r.bonus.diario}%` : ""}): compras para {fmt(plan.unidades)} ud reutilizando lo devuelto, no para craftear de más. El retorno es probabilístico, así que puede sobrar o faltar alguna unidad; los artefactos no retornan nunca.</p>
           <div className="plan-resumen">
             <span>Compra <strong>{fmt(plan.costeCompra)}</strong></span>
             <span>Tarifa estación <strong>{fmt(plan.tarifaTotal)}</strong></span>
