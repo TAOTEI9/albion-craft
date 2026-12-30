@@ -558,13 +558,21 @@ type FilaEstudio = { id: string; nombre: string; tier: number; enchant: number; 
 const VIA: Record<string, string> = { "comprar-estudiar": "Comprar y estudiar", "craftear-estudiar": "Craftear y estudiar", "craftear-vender": "Craftear y vender" };
 
 function Estudiar({ perfil }: { perfil: Perfil }) {
-  const [categorias, setCategorias] = useState<string[]>([]);
+  const [categorias, setCategorias] = useState<{ codigo: string; nombre: string }[]>([]);
   const [categoria, setCategoria] = useState("sword");
   const [famaObjetivo, setFamaObjetivo] = useState(1000000);
   const [conFoco, setConFoco] = useState(false);
   const [filas, setFilas] = useState<FilaEstudio[]>([]);
   const [estado, setEstado] = useState("");
-  useEffect(() => { fetch("/api/study").then((r) => r.json()).then((d) => setCategorias((d.categorias ?? []).map((c: { categoria: string }) => c.categoria))).catch(() => {}); }, []);
+  useEffect(() => {
+    Promise.all([
+      fetch("/api/study").then((r) => r.json()).catch(() => ({})),
+      fetch("/api/ramas").then((r) => r.json()).catch(() => ({})),
+    ]).then(([estudio, ramas]) => {
+      const nombres = new Map<string, string>((ramas.ramas ?? []).map((r: RamaInfo) => [r.codigo, r.nombre]));
+      setCategorias((estudio.categorias ?? []).map((c: { categoria: string }) => ({ codigo: c.categoria, nombre: nombres.get(c.categoria) ?? c.categoria })));
+    });
+  }, []);
   const calcular = async () => {
     setEstado("Calculando con precios reales…");
     try {
@@ -581,7 +589,7 @@ function Estudiar({ perfil }: { perfil: Perfil }) {
       <p className="muted">Compara comprar y estudiar, craftear y estudiar, y craftear y vender, con precios reales y tu lugar de crafteo. Fama de estudio = fama de crafteo × 2,75 × bono diario × 1,59 con foco × 1,5 Premium. La calidad no afecta: compra la más barata.</p>
       <label>Rama</label>
       <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
-        {(categorias.length ? categorias : [categoria]).map((c) => <option key={c} value={c}>{c}</option>)}
+        {(categorias.length ? categorias : [{ codigo: categoria, nombre: categoria }]).map((c) => <option key={c.codigo} value={c.codigo}>{c.nombre}</option>)}
       </select>
       <label>Fama que te falta</label>
       <input type="number" value={famaObjetivo} onChange={(e) => setFamaObjetivo(Number(e.target.value))} />
@@ -692,9 +700,24 @@ function Rutas({ perfil }: { perfil: Perfil }) {
   );
 }
 
+type RamaInfo = { codigo: string; nombre: string; especializaciones: { valor: string; nombre: string }[] };
+
+// Desplegable de nivel 0–100: elegir de la lista en vez de teclear.
+function NivelSelect({ valor, alCambiar, desactivado }: { valor: number; alCambiar: (n: number) => void; desactivado?: boolean }) {
+  return (
+    <select value={valor} disabled={desactivado} onChange={(e) => alCambiar(Number(e.target.value))}>
+      {Array.from({ length: 101 }, (_, n) => <option key={n} value={n}>{n}</option>)}
+    </select>
+  );
+}
+
 function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
   perfil: Perfil; setPerfil: (p: Perfil) => void; setAviso: (s: string) => void; alGuardar: (p: Perfil) => void;
 }) {
+  const [ramas, setRamas] = useState<RamaInfo[]>([]);
+  useEffect(() => {
+    fetch("/api/ramas").then((r) => r.json()).then((d) => setRamas(d.ramas ?? [])).catch(() => {});
+  }, []);
   const set = (cambios: Partial<Perfil>) => setPerfil({ ...perfil, ...cambios });
   const aplicar = () => {
     setAviso("Datos aplicados para esta visita. No se guardan: al recargar o volver a entrar, rellénalos de nuevo.");
@@ -738,20 +761,34 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
       </>)}
 
       <h2>Maestría y especialización</h2>
-      <p className="muted">Afectan al foco que gastas: maestría +30 de eficiencia por nivel, especialización propia +280.</p>
-      {perfil.niveles.map((n, i) => (
+      <p className="muted">Elige rama, maestría y especialización de las listas, sin teclear nombres. Afectan al foco que gastas: maestría +30 de eficiencia por nivel, especialización propia +280.</p>
+      {perfil.niveles.map((n, i) => {
+        const ramaInfo = ramas.find((r) => r.codigo === n.rama);
+        const cambiar = (cambios: Partial<typeof n>) => {
+          const l = [...perfil.niveles]; l[i] = { ...n, ...cambios }; set({ niveles: l });
+        };
+        return (
         <div className="card" key={i}>
           <label>Rama</label>
-          <input value={n.rama} onChange={(e) => { const l = [...perfil.niveles]; l[i] = { ...n, rama: e.target.value }; set({ niveles: l }); }} placeholder="Ej.: Espadas" />
+          <select value={n.rama} onChange={(e) => cambiar({ rama: e.target.value, especializacion: "", nivelSpec: 0 })}>
+            <option value="">Elige una rama…</option>
+            {ramas.map((r) => <option key={r.codigo} value={r.codigo}>{r.nombre}</option>)}
+            {n.rama && !ramaInfo && <option value={n.rama}>{n.rama}</option>}
+          </select>
           <label>Maestría (0–100)</label>
-          <input type="number" min={0} max={100} value={n.maestria} onChange={(e) => { const l = [...perfil.niveles]; l[i] = { ...n, maestria: Number(e.target.value) }; set({ niveles: l }); }} />
+          <NivelSelect valor={n.maestria} alCambiar={(v) => cambiar({ maestria: v })} />
           <label>Especialización (objeto)</label>
-          <input value={n.especializacion} onChange={(e) => { const l = [...perfil.niveles]; l[i] = { ...n, especializacion: e.target.value }; set({ niveles: l }); }} placeholder="Ej.: Broadsword" />
+          <select value={n.especializacion} disabled={!ramaInfo}
+            onChange={(e) => cambiar({ especializacion: e.target.value, nivelSpec: e.target.value ? n.nivelSpec : 0 })}>
+            <option value="">{ramaInfo ? "Sin especialización" : "Elige primero la rama"}</option>
+            {(ramaInfo?.especializaciones ?? []).map((s) => <option key={s.valor} value={s.valor}>{s.nombre}</option>)}
+          </select>
           <label>Nivel de especialización (0–100)</label>
-          <input type="number" min={0} max={100} value={n.nivelSpec} onChange={(e) => { const l = [...perfil.niveles]; l[i] = { ...n, nivelSpec: Number(e.target.value) }; set({ niveles: l }); }} />
+          <NivelSelect valor={n.nivelSpec} desactivado={!n.especializacion} alCambiar={(v) => cambiar({ nivelSpec: v })} />
           <button className="secundario" onClick={() => set({ niveles: perfil.niveles.filter((_, j) => j !== i) })}>Quitar rama</button>
         </div>
-      ))}
+        );
+      })}
       <button className="secundario" onClick={() => set({ niveles: [...perfil.niveles, { rama: "", maestria: 0, especializacion: "", nivelSpec: 0 }] })}>Añadir rama</button>
       <br />
       <button onClick={aplicar}>Aplicar y recalcular</button>
