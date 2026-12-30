@@ -99,6 +99,19 @@ export type BonoDiario = {
 
 export type ModoVenta = "orden" | "instantanea";
 
+/** Una vía de venta concreta: orden en una ciudad o instantánea en BM. */
+export type OpcionVenta = {
+  modo: ModoVenta;
+  ciudad: string;
+  precio: number;
+  fechaPrecio: string | null;
+  edadHoras: number | null;
+  impuesto: number; // 0.04 premium / 0.08 sin premium
+  setup: number; // 0.025 en orden de venta, 0 en instantánea
+  ingresoNeto: number;
+  esBlackMarket: boolean;
+};
+
 export type OpcionesCalculo = {
   modoVenta?: ModoVenta;
   bonoDiario?: BonoDiario[];
@@ -148,15 +161,10 @@ export type ResultadoCraft = {
   tarifaEstacion: number; // plata por unidad
   plataReceta: number;
   costeUnidad: number;
-  venta: {
-    modo: ModoVenta;
-    ciudad: string;
-    precio: number;
-    fechaPrecio: string | null;
-    edadHoras: number | null;
-    impuesto: number; // 0.04 premium / 0.08 sin premium
-    setup: number; // 0.025 en orden de venta, 0 en instantánea
-    ingresoNeto: number;
+  venta: OpcionVenta & {
+    // La otra vía comparada (ciudad si ganó BM, BM si ganó la ciudad),
+    // para mostrar la comparativa en el detalle. null si no había precio.
+    alternativa: OpcionVenta | null;
     precioReferenciaHistorica?: number | null; // precio medio real de venta 7d (AODP)
     precioAjustado?: boolean; // true si el precio se capó a la referencia histórica
     precioSinValidar?: boolean; // sin ventas registradas 7d: precio no contrastado
@@ -530,6 +538,10 @@ function mejorPrecio(
   const candidatos: Candidato[] = [];
   for (const p of precios) {
     if (tipo === "compra" && !(CIUDADES_COMPRA as readonly string[]).includes(p.ciudad)) continue;
+    // El Black Market no tiene órdenes de venta (solo compra el NPC):
+    // fuera de la vía «orden» y único mercado de la vía «instantánea».
+    if (tipo === "ventaOrden" && p.ciudad === "Black Market") continue;
+    if (tipo === "ventaInstantanea" && p.ciudad !== "Black Market") continue;
     const precio = tipo === "ventaInstantanea" ? p.compraMax : p.ventaMin;
     const fecha = tipo === "ventaInstantanea" ? p.compraFecha : p.ventaFecha;
     if (!precio || precio <= 0) continue;
@@ -598,18 +610,48 @@ export function calcularCraft(
     });
   }
 
-  // Venta en la mejor ciudad según el modo.
-  const venta = mejorPrecio(
-    precios.get(item.id),
-    modoVenta === "orden" ? "ventaOrden" : "ventaInstantanea",
-    edadMax,
-    ahora,
-  );
-  if (!venta) return { ok: false, motivo: `sin precio de venta (${modoVenta}) para ${item.id}` };
-
+  // Venta: se comparan las dos vías reales y gana la de mayor ingreso
+  // neto — orden de venta en la mejor ciudad (impuesto + 2,5% de orden)
+  // frente a venta instantánea en el Black Market (solo impuesto, a la
+  // orden de compra más alta del NPC; ahí no hay órdenes de venta, por
+  // eso antes quedaba fuera en modo orden). Con modoVenta «instantanea»
+  // explícito solo se mira el Black Market.
   const impuesto = perfil.premium ? 0.04 : 0.08;
-  const setup = modoVenta === "orden" ? 0.025 : 0;
-  const ingresoNeto = venta.precio * (1 - impuesto - setup);
+  const opcionDe = (c: Candidato | null, modo: ModoVenta): OpcionVenta | null =>
+    c
+      ? {
+          modo,
+          ciudad: c.ciudad,
+          precio: c.precio,
+          fechaPrecio: c.fecha,
+          edadHoras: c.edad,
+          impuesto,
+          setup: modo === "orden" ? 0.025 : 0,
+          ingresoNeto: c.precio * (1 - impuesto - (modo === "orden" ? 0.025 : 0)),
+          esBlackMarket: c.ciudad === "Black Market",
+        }
+      : null;
+  const opcionCiudad =
+    modoVenta === "instantanea"
+      ? null
+      : opcionDe(mejorPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora), "orden");
+  const opcionBM = opcionDe(
+    mejorPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora),
+    "instantanea",
+  );
+  const opcionesVenta = [opcionCiudad, opcionBM].filter((o): o is OpcionVenta => o !== null);
+  if (opcionesVenta.length === 0) {
+    return { ok: false, motivo: `sin precio de venta (${modoVenta}) para ${item.id}` };
+  }
+  opcionesVenta.sort((a, b) => b.ingresoNeto - a.ingresoNeto);
+  const venta = opcionesVenta[0];
+  const alternativa = opcionesVenta[1] ?? null;
+  const ingresoNeto = venta.ingresoNeto;
+  if (venta.esBlackMarket) {
+    avisos.push(
+      "La mejor venta es en el Black Market: hay que transportar el objeto a Caerleon cruzando zonas rojas (riesgo full loot) para venderlo al instante.",
+    );
+  }
 
   const tarifa = perfil.lugarCrafteo === "ho" ? perfil.tarifaHO : perfil.tarifaEstacion;
   const tarifaEstacion = item.itemValue * 0.1125 * (tarifa / 100);
@@ -661,16 +703,7 @@ export function calcularCraft(
     tarifaEstacion,
     plataReceta,
     costeUnidad: escPrincipal.costeUnidad,
-    venta: {
-      modo: modoVenta,
-      ciudad: venta.ciudad,
-      precio: venta.precio,
-      fechaPrecio: venta.fecha,
-      edadHoras: venta.edad,
-      impuesto,
-      setup,
-      ingresoNeto,
-    },
+    venta: { ...venta, alternativa },
     beneficioUnidad: escPrincipal.beneficio,
     beneficioConFoco: conFoco.beneficio,
     beneficioSinFoco: sinFoco.beneficio,
@@ -771,11 +804,14 @@ export function parsearBonoDiarioHtml(html: string, servidor: string): BonoDiari
 }
 
 /**
- * Anti-troll de precio de venta: una única orden de venta absurda en una
- * ciudad sin competencia (p. ej. 14M por unas botas T7.2) no es un precio
- * real. Si el precio elegido supera 2,5× el precio medio al que el objeto
- * se ha vendido de verdad en los últimos 7 días (historial AODP), el
- * ingreso se recalcula con ese precio medio y se avisa en la fila.
+ * Anti-troll de precio de venta: una única orden absurda en una ciudad
+ * sin competencia (p. ej. 14M por unas botas T7.2) no es un precio real,
+ * y lo mismo vale para una orden de compra disparada en el Black Market.
+ * Si el precio de una vía supera 2,5× el precio medio al que el objeto
+ * se ha vendido de verdad en los últimos 7 días (historial AODP, todas
+ * las calidades y mercados, BM incluido), esa vía se recalcula con el
+ * precio medio. Tras capar, si la vía alternativa pasa a dar más ingreso
+ * neto, se cambia a ella.
  */
 export function ajustarVentaAHistorico(
   resultado: ResultadoCraft,
@@ -800,23 +836,48 @@ export function ajustarVentaAHistorico(
       ],
     };
   }
-  if (resultado.venta.precio <= 2.5 * precioMedioHistorico) {
-    return {
-      ...resultado,
-      venta: { ...resultado.venta, precioReferenciaHistorica: precioMedioHistorico },
-    };
+  const capar = (opcion: OpcionVenta): { opcion: OpcionVenta; capada: boolean } =>
+    opcion.precio > 2.5 * precioMedioHistorico
+      ? {
+          opcion: {
+            ...opcion,
+            precio: precioMedioHistorico,
+            ingresoNeto: precioMedioHistorico * (1 - opcion.impuesto - opcion.setup),
+          },
+          capada: true,
+        }
+      : { opcion, capada: false };
+  const principal = capar(resultado.venta);
+  const alternativa = resultado.venta.alternativa ? capar(resultado.venta.alternativa) : null;
+  let elegida = principal.opcion;
+  let otra = alternativa?.opcion ?? null;
+  let elegidaCapada = principal.capada;
+  const avisos = [...resultado.avisos];
+  if (otra && otra.ingresoNeto > elegida.ingresoNeto) {
+    // Al capar la vía ganadora, la otra pasa a ser la mejor: se cambia.
+    [elegida, otra] = [otra, elegida];
+    elegidaCapada = alternativa?.capada ?? false;
+    avisos.push(
+      `El precio de ${otra.esBlackMarket ? "Black Market" : otra.ciudad} estaba muy por encima del precio medio real de los últimos 7 días: se vende en ${elegida.esBlackMarket ? "Black Market (venta instantánea)" : elegida.ciudad}.`,
+    );
+    if (elegida.esBlackMarket) {
+      avisos.push(
+        "La mejor venta es en el Black Market: hay que transportar el objeto a Caerleon cruzando zonas rojas (riesgo full loot) para venderlo al instante.",
+      );
+    }
+  } else if (principal.capada) {
+    avisos.push(
+      "Precio de venta muy por encima del precio medio real de los últimos 7 días: ingreso calculado con ese precio medio.",
+    );
   }
-  const ingresoNeto =
-    precioMedioHistorico * (1 - resultado.venta.impuesto - resultado.venta.setup);
-  const delta = ingresoNeto - resultado.venta.ingresoNeto;
+  const delta = elegida.ingresoNeto - resultado.venta.ingresoNeto;
   const ajustado: ResultadoCraft = {
     ...resultado,
     venta: {
-      ...resultado.venta,
-      precio: precioMedioHistorico,
-      ingresoNeto,
+      ...elegida,
+      alternativa: otra,
       precioReferenciaHistorica: precioMedioHistorico,
-      precioAjustado: true,
+      precioAjustado: elegidaCapada || undefined,
     },
     beneficioUnidad: resultado.beneficioUnidad + delta,
     beneficioConFoco: resultado.beneficioConFoco + delta,
@@ -825,10 +886,7 @@ export function ajustarVentaAHistorico(
       resultado.costeUnidad > 0
         ? (resultado.beneficioUnidad + delta) / resultado.costeUnidad
         : resultado.roi,
-    avisos: [
-      ...resultado.avisos,
-      "Precio de venta muy por encima del precio medio real de los últimos 7 días: ingreso calculado con ese precio medio.",
-    ],
+    avisos,
   };
   return aplicarVolumen(ajustado, resultado.volumenDiario, perfil);
 }

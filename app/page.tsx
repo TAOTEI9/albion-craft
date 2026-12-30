@@ -8,6 +8,10 @@ import AdSlot from "@/components/AdSlot";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
 const edadTxt = (h: number | null) => h === null ? "sin dato" : h < 1 ? "hace <1 h" : h < 48 ? `hace ${Math.round(h)} h` : `hace ${Math.round(h / 24)} días`;
+// Etiqueta de la vía de venta: el Black Market se vende al instante a la
+// orden de compra del NPC, sin tarifa de orden.
+const etiquetaVenta = (v: { ciudad: string; esBlackMarket?: boolean }) =>
+  v.esBlackMarket || v.ciudad === "Black Market" ? "Black Market (venta instantánea)" : v.ciudad;
 
 function IconoObjeto({ id, nombre, tam = 52 }: { id: string; nombre: string; tam?: number }) {
   const [fallo, setFallo] = useState(false);
@@ -43,7 +47,11 @@ type Resultado = {
   bonus: { base: number; especialidad: number; foco: number; diario: number; total: number };
   materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; artefacto?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null }[];
   costeMateriales?: number; costeUnidad: number; tarifaEstacion: number; plataReceta?: number; cantidadCraft?: number;
-  venta: { ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number; ingresoNeto: number };
+  venta: {
+    ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number;
+    ingresoNeto: number; modo?: string; esBlackMarket?: boolean;
+    alternativa?: { ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number; ingresoNeto: number; modo?: string; esBlackMarket?: boolean } | null;
+  };
   beneficioUnidad: number; roi: number; focoReal: number; plataPorFoco: number | null;
   volumenDiario: number | null; unidadesPotenciales: number; potencialDiario: number; factorLimitante: string;
   volumenPorMercado?: { ciudad: string; volumenDiario: number }[] | null;
@@ -131,7 +139,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const textoLista = () => {
     const lineasTxt: string[] = [
       `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
-      `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · vender en ${r.venta.ciudad} a ${fmt(r.venta.precio)}`,
+      `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · vender en ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}`,
       "",
       "Lista de compra (neta, contando retorno esperado):",
     ];
@@ -145,6 +153,9 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       perfil.usarFoco ? `Foco total: ${fmt(plan.focoTotal)}` : "Sin foco",
       `Ingresos tras impuestos: ${fmt(plan.ingresos)} · beneficio: ${fmt(plan.beneficio)} (${fmt(plan.beneficioUnidad)}/ud, ROI ${(plan.roi * 100).toFixed(0)}%)`,
       "El retorno es probabilístico: compra neta esperada reutilizando lo devuelto; artefactos sin retorno.",
+      ...(r.venta.esBlackMarket
+        ? ["Ojo: vender en Black Market exige transportar a Caerleon por zonas rojas (riesgo full loot)."]
+        : []),
     );
     return lineasTxt.join("\n");
   };
@@ -182,7 +193,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
           Máximo viable: <strong>{fmt(unidadesAuto)} ud</strong>
           {limitante && <> (limita: {limitante.factor})</>} con capital {fmt(perfil.capital)}
           {perfil.usarFoco && <>, foco {fmt(perfil.focoDisponible)}</>}
-          {r.volumenDiario !== null && <> y volumen {fmt(r.volumenDiario)}/día en {r.venta.ciudad}</>}.
+          {r.volumenDiario !== null && <> y volumen {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}</>}.
         </p>
       )}
       {plan.unidades === 0 ? (
@@ -193,7 +204,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             {plan.porCrafteo > 1 && <>{fmt(plan.crafteos)} crafteos de {plan.porCrafteo} = </>}
             <strong>{fmt(plan.unidades)} ud</strong> en {r.ciudadCrafteo} (retorno {(r.retorno * 100).toFixed(1)}%
             {r.bonus.diario > 0 && <>, incluye bono diario +{r.bonus.diario}%</>}) ·
-            vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}),
+            vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}),
             neto {fmt(r.venta.ingresoNeto)}/ud tras impuesto {(r.venta.impuesto ?? 0) * 100}%
             {r.venta.setup ? ` + orden ${((r.venta.setup ?? 0) * 100).toFixed(1)}%` : ""}.
           </p>
@@ -232,10 +243,10 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             <span>ROI <strong>{(plan.roi * 100).toFixed(0)}%</strong></span>
           </div>
           {plan.diasVenta !== null && plan.diasVenta > 1 && (
-            <div className="aviso">⚠️ {fmt(plan.unidades)} ud superan el volumen de {r.venta.ciudad} ({fmt(r.volumenDiario ?? 0)}/día, media 7 días): tardarían ~{plan.diasVenta.toFixed(1)} días en venderse ahí{r.volumenTotalMercados != null && r.volumenTotalMercados > (r.volumenDiario ?? 0) && <>; repartiendo entre mercados ({fmt(r.volumenTotalMercados)}/día en total) serían ~{(plan.unidades / r.volumenTotalMercados).toFixed(1)} días</>}.</div>
+            <div className="aviso">⚠️ {fmt(plan.unidades)} ud superan el volumen de {etiquetaVenta(r.venta)} ({fmt(r.volumenDiario ?? 0)}/día, media 7 días): tardarían ~{plan.diasVenta.toFixed(1)} días en venderse ahí{r.volumenTotalMercados != null && r.volumenTotalMercados > (r.volumenDiario ?? 0) && <>; repartiendo entre mercados ({fmt(r.volumenTotalMercados)}/día en total) serían ~{(plan.unidades / r.volumenTotalMercados).toFixed(1)} días</>}.</div>
           )}
           {r.volumenDiario === 0 && (
-            <div className="aviso">⚠️ Sin ventas registradas en 7 días en {r.venta.ciudad}: no hay estimación de días de venta en esa ciudad.</div>
+            <div className="aviso">⚠️ Sin ventas registradas en 7 días en {etiquetaVenta(r.venta)}: no hay estimación de días de venta en esa ciudad.</div>
           )}
           {modo === "cantidad" && plan.inversion > perfil.capital && (
             <div className="aviso">⚠️ La inversión ({fmt(plan.inversion)}) supera tu capital del perfil ({fmt(perfil.capital)}).</div>
@@ -243,6 +254,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
           {modo === "cantidad" && perfil.usarFoco && plan.focoTotal > perfil.focoDisponible && (
             <div className="aviso">⚠️ Necesitas {fmt(plan.focoTotal)} de foco y en el perfil tienes {fmt(perfil.focoDisponible)}.</div>
           )}
+          {r.venta.esBlackMarket && <div className="aviso">⚠️ La venta es en Black Market (instantánea): hay que transportar a Caerleon cruzando zonas rojas, riesgo full loot no descontado.</div>}
           {plan.beneficio < 0 && <div className="aviso">⚠️ Con estos precios el plan pierde plata.</div>}
           <div className="row">
             <button className="secundario" onClick={copiar}>Copiar lista</button>
@@ -261,9 +273,16 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
     <div className="muted">
       Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
       Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
-      Vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
+      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
       {r.venta.impuesto !== undefined && <> tras impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
-      {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {r.venta.ciudad}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día entre todos los mercados</>} · media 7 días, todas las calidades</>}<br />
+      {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día entre todos los mercados</>} · media 7 días, todas las calidades</>}<br />
+      {r.venta.alternativa && (
+        <>Comparativa de venta: <strong>{etiquetaVenta(r.venta)}</strong> neto {fmt(r.venta.ingresoNeto)}/ud
+        {" "}frente a {etiquetaVenta(r.venta.alternativa)} a {fmt(r.venta.alternativa.precio)} ({edadTxt(r.venta.alternativa.edadHoras)}),
+        neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.setup ? " tras impuesto y orden" : " tras solo impuesto"}.
+        Gana {etiquetaVenta(r.venta)}.<br /></>
+      )}
+      {r.venta.esBlackMarket && <span className="aviso">⚠️ Vender en Black Market exige transportar a Caerleon cruzando zonas rojas (riesgo full loot); ese riesgo no está descontado del beneficio.<br /></span>}
       Potencial {fmt(r.potencialDiario)} plata/día con {fmt(r.unidadesPotenciales)} ud/día (limita: {r.factorLimitante})<br />
       {r.volumenPorMercado && (
         <>
@@ -273,7 +292,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
               {m.ciudad === r.venta.ciudad ? <strong>{m.ciudad} {fmt(m.volumenDiario)}</strong> : <>{m.ciudad} {fmt(m.volumenDiario)}</>}
             </span>
           ))}
-          {r.volumenTotalMercados != null && <><br />Total entre todos los mercados: <strong>{fmt(r.volumenTotalMercados)}/día</strong> (el potencial se calcula con {r.venta.ciudad})</>}
+          {r.volumenTotalMercados != null && <><br />Total entre todos los mercados: <strong>{fmt(r.volumenTotalMercados)}/día</strong> (el potencial se calcula con {etiquetaVenta(r.venta)})</>}
           <br />
         </>
       )}
@@ -448,7 +467,7 @@ export default function Home() {
         <section>
           <h2>Qué craftear</h2>
           <p className="muted">{info}</p>
-          <p className="muted">Beneficio neto con materiales, retorno, bono de ciudad/HO, foco, tarifa de estación, impuesto y orden de venta. No descuenta transporte entre ciudades ni riesgo full loot. Cada precio lleva su antigüedad: Albion no tiene API oficial en tiempo real.</p>
+          <p className="muted">Beneficio neto con materiales, retorno, bono de ciudad/HO, foco, tarifa de estación e impuestos, comparando orden de venta en ciudades frente a venta instantánea en el Black Market y quedándose con la mejor. No descuenta transporte entre ciudades ni el riesgo full loot de llevarlo a Caerleon para el Black Market. Cada precio lleva su antigüedad: Albion no tiene API oficial en tiempo real.</p>
 
           <div className="card buscador">
             <label htmlFor="buscador-item">Buscar un objeto concreto (todos los crafteables, T4–T8)</label>
@@ -531,7 +550,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {r.venta.ciudad}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}</span>
+                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} />

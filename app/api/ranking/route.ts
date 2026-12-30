@@ -207,11 +207,17 @@ export async function POST(req: Request) {
     .map((r) => {
       const h = historial.get(r.id);
       const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil);
-      const conVol = aplicarVolumen(ajustado, h?.volumenCiudadVenta ?? null, perfil);
-      if (h?.volumenCiudadVenta === 0 && (h?.ventasRegistradas ?? 0) > 0) {
+      // Volumen de la ciudad de venta FINAL (el ajuste anti-troll puede
+      // cambiar ciudad ↔ Black Market), desde el desglose por mercado.
+      const volumenFinal =
+        h?.volumenPorMercado?.find((m) => m.ciudad === ajustado.venta.ciudad)?.volumenDiario ??
+        h?.volumenCiudadVenta ??
+        null;
+      const conVol = aplicarVolumen(ajustado, volumenFinal, perfil);
+      if (volumenFinal === 0 && (h?.ventasRegistradas ?? 0) > 0) {
         conVol.avisos = [
           ...conVol.avisos,
-          `Sin ventas registradas en 7 días en ${r.venta.ciudad}: potencial diario a cero en esa ciudad.`,
+          `Sin ventas registradas en 7 días en ${ajustado.venta.ciudad}: potencial diario a cero en esa ciudad.`,
         ];
       }
       return conVol;

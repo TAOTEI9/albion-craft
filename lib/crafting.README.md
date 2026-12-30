@@ -62,9 +62,14 @@ Reglas implementadas:
   «Espada ancha»); en refinado, spec por tier («T6»).
 - Costes: materiales a la orden de venta más barata entre las 7 ciudades
   (sin Black Market), tarifa = itemValue × 0,1125 × tarifa/100
-  (`tarifaHO` en HO), venta en la mejor ciudad: orden con impuesto
-  4% premium / 8% + setup 2,5%, o instantánea (mejor orden de compra,
-  incluido Black Market) solo con impuesto.
+  (`tarifaHO` en HO). Venta comparada entre dos vías y gana la de mayor
+  ingreso neto: orden de venta en la mejor ciudad (impuesto 4% premium /
+  8% + setup 2,5%) frente a venta instantánea en el Black Market (orden
+  de compra más alta del NPC, solo impuesto; ahí no hay órdenes de
+  venta). La vía perdedora viaja en `venta.alternativa` para la
+  comparativa, y si gana BM (`venta.esBlackMarket`) la fila avisa del
+  transporte a Caerleon por zonas rojas. `modoVenta: "instantanea"`
+  explícito limita a BM.
 - Precios viejos/atípicos: se descartan precios más viejos que
   `edadMaxHoras` y, con ≥3 ciudades, compras <20% de la mediana y ventas
   >3× la mediana. Además, en la ruta, si el precio de venta supera 2,5× el

@@ -226,8 +226,12 @@ export async function POST(req: Request) {
   if (avisoHistorial) avisos.push(avisoHistorial);
   const h = historial.get(item.id);
   const ajustado = ajustarVentaAHistorico(calculo.resultado, h?.precioMedio ?? null, perfil);
-  const conVolumen = aplicarVolumen(ajustado, h?.volumenCiudadVenta ?? null, perfil);
-  if (h?.volumenCiudadVenta === 0) {
+  const volumenFinal =
+    h?.volumenPorMercado?.find((m) => m.ciudad === ajustado.venta.ciudad)?.volumenDiario ??
+    h?.volumenCiudadVenta ??
+    null;
+  const conVolumen = aplicarVolumen(ajustado, volumenFinal, perfil);
+  if (volumenFinal === 0) {
     conVolumen.avisos = [
       ...conVolumen.avisos,
       `Sin ventas registradas en 7 días en ${conVolumen.venta.ciudad}: potencial diario a cero en esa ciudad.`,
