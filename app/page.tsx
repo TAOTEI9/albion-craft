@@ -2,10 +2,8 @@
 
 export const dynamic = "force-dynamic";
 
-import { UserButton } from "@clerk/nextjs";
 import { useCallback, useEffect, useState } from "react";
 import { PERFIL_POR_DEFECTO, type Perfil } from "@/lib/profile";
-import DeleteAccount from "@/components/DeleteAccount";
 import AdSlot from "@/components/AdSlot";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
@@ -45,11 +43,11 @@ export default function Home() {
     setCargando(false);
   }, []);
 
+  // Sin cuenta y sin perfil guardado: cada visita arranca con los valores
+  // por defecto (Europe, Premium) y el jugador ajusta sus datos en
+  // «Mi perfil»; viven solo en la memoria de esta página.
   useEffect(() => {
-    fetch("/api/profile").then((r) => r.json()).then((d) => {
-      const p = d.perfil ?? PERFIL_POR_DEFECTO;
-      setPerfil(p); cargarRanking(p, "potencialDiario");
-    }).catch(() => cargarRanking(PERFIL_POR_DEFECTO, "potencialDiario"));
+    cargarRanking(PERFIL_POR_DEFECTO, "potencialDiario");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -60,7 +58,8 @@ export default function Home() {
 
   return (
     <main>
-      <div className="row"><h1>Albion Craft</h1>{process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ? <UserButton /> : null}</div>
+      <div className="row"><h1>Albion Craft</h1></div>
+      <p className="muted">Sin cuenta: entra directo. Tus datos no se guardan; rellénalos en «Mi perfil» cada vez que entres.</p>
       <div>
         <span className="chip">{perfil.servidor}</span>
         <span className="chip">{perfil.premium ? "Premium" : "Sin Premium"}</span>
@@ -180,13 +179,13 @@ function Rutas({ perfil }: { perfil: Perfil }) {
   const [sugerencias, setSugerencias] = useState<Zona[]>([]);
   const [campo, setCampo] = useState<"origen" | "destino">("origen");
   const [resp, setResp] = useState<RutaResp | null>(null);
-  const [portales, setPortales] = useState<Portal[]>(() => { try { return JSON.parse(localStorage.getItem("portales") ?? "[]"); } catch { return []; } });
+  const [portales, setPortales] = useState<Portal[]>([]);
   const [pDesde, setPDesde] = useState(""); const [pHasta, setPHasta] = useState("");
   const [pMinutos, setPMinutos] = useState(720); const [pCargas, setPCargas] = useState(7);
   const [, setTick] = useState(0);
   useEffect(() => { const t = setInterval(() => setTick((x) => x + 1), 30000); return () => clearInterval(t); }, []);
   const vigentes = portales.filter((p) => p.caduca > Date.now());
-  const guardarPortales = (l: Portal[]) => { setPortales(l); localStorage.setItem("portales", JSON.stringify(l)); };
+  const guardarPortales = (l: Portal[]) => setPortales(l);
 
   const buscar = async (texto: string, cual: "origen" | "destino") => {
     setCampo(cual);
@@ -237,7 +236,7 @@ function Rutas({ perfil }: { perfil: Perfil }) {
       )}
 
       <h2>Portales de Caminos explorados</h2>
-      <p className="muted">Se guardan en este dispositivo con cuenta atrás; al caducar salen solos de las rutas.</p>
+      <p className="muted">Valen solo para esta visita, con cuenta atrás; al caducar salen solos de las rutas y al recargar se pierden.</p>
       <label>Desde</label><input value={pDesde} onChange={(e) => setPDesde(e.target.value)} placeholder="Ej.: Bridgewatch" />
       <label>Hasta</label><input value={pHasta} onChange={(e) => setPHasta(e.target.value)} placeholder="Ej.: Darkbough Snag" />
       <label>Minutos que le quedan</label><input type="number" value={pMinutos} onChange={(e) => setPMinutos(Number(e.target.value))} />
@@ -260,17 +259,15 @@ function Rutas({ perfil }: { perfil: Perfil }) {
 function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
   perfil: Perfil; setPerfil: (p: Perfil) => void; setAviso: (s: string) => void; alGuardar: (p: Perfil) => void;
 }) {
-  const [texto, setTexto] = useState("");
   const set = (cambios: Partial<Perfil>) => setPerfil({ ...perfil, ...cambios });
-  const guardar = async () => {
-    const r = await fetch("/api/profile", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(perfil) });
-    setAviso(r.ok ? "Perfil guardado en tu cuenta. Solo tú lo ves." : "No se pudo guardar el perfil.");
-    if (r.ok) alGuardar(perfil);
+  const aplicar = () => {
+    setAviso("Datos aplicados para esta visita. No se guardan: al recargar o volver a entrar, rellénalos de nuevo.");
+    alGuardar(perfil);
   };
   return (
     <section>
       <h2>Mi perfil</h2>
-      <p className="muted">Guardado en tu cuenta, privado y sincronizado. Nadie ve el perfil de otro jugador.</p>
+      <p className="muted">No se guarda en ningún sitio: ni cuenta, ni servidor, ni dispositivo. Pon tu nivel de la rama que vayas a consultar y, si tienes HO, dónde está; al recargar o volver a entrar, se rellena de nuevo.</p>
       <label>Servidor</label>
       <select value={perfil.servidor} onChange={(e) => set({ servidor: e.target.value as Perfil["servidor"] })}>
         <option value="europe">Europe</option><option value="americas">Americas</option><option value="asia">Asia</option>
@@ -321,18 +318,8 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
       ))}
       <button className="secundario" onClick={() => set({ niveles: [...perfil.niveles, { rama: "", maestria: 0, especializacion: "", nivelSpec: 0 }] })}>Añadir rama</button>
       <br />
-      <button onClick={guardar}>Guardar perfil</button>
+      <button onClick={aplicar}>Aplicar y recalcular</button>
 
-      <h2>Exportar / importar</h2>
-      <textarea rows={5} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Pega aquí un perfil exportado…" />
-      <button className="secundario" onClick={() => setTexto(JSON.stringify(perfil))}>Exportar mi perfil</button>{" "}
-      <button className="secundario" onClick={() => {
-        try { setPerfil({ ...PERFIL_POR_DEFECTO, ...JSON.parse(texto) }); setAviso("Perfil importado. Pulsa «Guardar perfil» para fijarlo en tu cuenta."); }
-        catch { setAviso("Ese texto no es un perfil válido."); }
-      }}>Importar</button>
-
-      <h2>Cuenta</h2>
-      <DeleteAccount />
     </section>
   );
 }

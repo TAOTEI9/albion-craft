@@ -9,8 +9,8 @@ import {
   type EleccionCookies,
 } from "@/lib/consentimiento";
 
-// Aviso de cookies básico. Hoy la app solo usa cookies necesarias (sesión
-// de Clerk) y no carga terceros, así que aceptar/rechazar no activa nada:
+// Aviso de cookies básico. Hoy la app no usa cookies propias (sin cuentas
+// ni sesión) y no carga terceros, así que aceptar/rechazar no activa nada:
 // la elección queda guardada en el dispositivo para cuando haya publicidad.
 // TODO(activación AdSense): sustituir por una CMP certificada por Google
 // para la UE antes de mostrar anuncios personalizados (docs/publicidad.md).

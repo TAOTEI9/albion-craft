@@ -29,24 +29,23 @@ export default function TerminosPage() {
         Albion Craft es una calculadora web gratuita que estima qué conviene
         craftear o estudiar en Albion Online y ayuda a planificar rutas, a
         partir de precios de mercado del Albion Online Data Project y de los
-        datos de tu perfil. Al usarla aceptas estos términos y la{" "}
+        datos que introduces en cada visita. Al usarla aceptas estos términos
+        y la{" "}
         <Link href="/privacidad">política de privacidad</Link>.
       </p>
 
-      <h2>Tu cuenta</h2>
+      <h2>Sin cuenta</h2>
       <ul>
         <li>
-          El acceso es con un código de un solo uso enviado a tu correo, sin
-          contraseña. Eres responsable de mantener el control de ese correo.
+          No hay registro ni acceso con correo: entras directo. Los datos que
+          rellenas (niveles, foco, lugar de crafteo o tu HO) no se guardan;
+          valen solo para esa visita y al recargar vuelven los valores por
+          defecto.
         </li>
         <li>
           Nunca te pediremos tu contraseña del juego ni acceso a tu cuenta de
           Albion Online. Si alguna página lo hace en nuestro nombre, no somos
           nosotros.
-        </li>
-        <li>
-          Puedes borrar tu cuenta cuando quieras desde «Mi perfil». El borrado
-          elimina tu correo y tu perfil y no se puede deshacer.
         </li>
       </ul>
 
@@ -54,8 +53,8 @@ export default function TerminosPage() {
       <p>No puedes usar Albion Craft para:</p>
       <ul>
         <li>
-          Intentar acceder a cuentas o perfiles de otras personas, ni a partes
-          del servicio que no sean públicas.
+          Intentar acceder a partes del servicio que no sean públicas ni a
+          datos de otras personas (la app no guarda perfiles de nadie).
         </li>
         <li>
           Sobrecargar el servicio o extraer datos de forma automatizada y
@@ -68,7 +67,7 @@ export default function TerminosPage() {
         </li>
       </ul>
       <p>
-        Si se detecta un uso abusivo, la cuenta puede suspenderse o borrarse.
+        Si se detecta un uso abusivo, el acceso puede limitarse o bloquearse.
       </p>
 
       <h2>Los cálculos son estimaciones</h2>
@@ -85,9 +84,8 @@ export default function TerminosPage() {
       <h2>Disponibilidad</h2>
       <p>
         El servicio se ofrece «tal cual», sin garantía de disponibilidad
-        continua: puede haber cortes, cambios o cierre del servicio. Si se
-        cierra de forma definitiva, se intentará avisar dentro de la app con
-        antelación razonable para que puedas exportar o borrar tus datos.
+        continua: puede haber cortes, cambios o cierre del servicio. Como la
+        app no guarda tus datos, no hay nada que exportar ni borrar si cierra.
       </p>
 
       <h2>Publicidad</h2>
@@ -127,7 +125,7 @@ export default function TerminosPage() {
         {" · "}
         <Link href="/privacidad">Privacidad</Link>
         {" · "}
-        <Link href="/sign-in">Entrar</Link>
+        <Link href="/">Entrar</Link>
       </p>
     </main>
   );

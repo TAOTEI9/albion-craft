@@ -7,10 +7,9 @@ export const metadata: Metadata = {
     "Guía pública de Albion Craft: beneficio neto de crafteo en Albion Online con precios de mercado, impuestos, bonos de ciudad, foco y volumen de ventas.",
 };
 
-// Página pública (sin login): explica la herramienta a quien llega por
-// primera vez y sirve de contenido abierto de cara a buscadores y, más
-// adelante, a la revisión de una red de anuncios. La app en sí sigue
-// exigiendo cuenta.
+// Página pública: explica la herramienta a quien llega por primera vez y
+// sirve de contenido abierto de cara a buscadores y, más adelante, a la
+// revisión de una red de anuncios. La app no tiene cuentas ni login.
 export default function InfoPage() {
   return (
     <main>
@@ -104,13 +103,16 @@ export default function InfoPage() {
         segura y solo zonas azul/amarilla.
       </p>
 
-      <h2>Tu perfil es tuyo</h2>
+      <h2>Sin cuenta y sin datos guardados</h2>
       <p>
-        El acceso es con código al correo, sin contraseña. Tu servidor,
+        No hay registro ni acceso con correo: entras directo. Tu servidor,
         Premium, niveles de maestría y especialización, foco y lugar de
-        crafteo se guardan en tu cuenta: nadie más puede ver tu perfil. Los
-        portales de los Caminos que registras se quedan en tu dispositivo.
-        Más detalle en la <Link href="/privacidad">política de privacidad</Link>.
+        crafteo los rellenas en «Mi perfil» cada vez que entras y no se
+        guardan en ningún sitio: ni en un servidor ni en tu dispositivo. Al
+        recargar la página, vuelven los valores por defecto (Europe, Premium)
+        y los ajustas de nuevo. Lo mismo vale para los portales de los
+        Caminos que registres: valen solo para esa visita. Más detalle en la{" "}
+        <Link href="/privacidad">política de privacidad</Link>.
       </p>
 
       <h2>Preguntas frecuentes</h2>
@@ -130,11 +132,12 @@ export default function InfoPage() {
           Úsala para decidir mejor, no como promesa.
         </p>
         <p>
-          <strong>¿Por qué pide cuenta?</strong>
+          <strong>¿Necesito una cuenta?</strong>
           <br />
-          Para guardar tu perfil (servidor, Premium, niveles, foco, dónde
-          crafteas) y que los cálculos sean con tus números, en cualquier
-          dispositivo. El acceso es un código al correo, sin contraseña.
+          No. No hay registro ni correo: entras directo, rellenas tus datos
+          (servidor, Premium, niveles, foco, dónde crafteas) en «Mi perfil» y
+          los cálculos se hacen con tus números. Esos datos no se guardan, así
+          que cada vez que entres los rellenas de nuevo.
         </p>
         <p>
           <strong>¿Es oficial?</strong>
@@ -144,15 +147,16 @@ export default function InfoPage() {
           de Albion Online: nunca compartas esos datos con ninguna web.
         </p>
         <p style={{ marginBottom: 0 }}>
-          <strong>¿Puedo borrar mi cuenta?</strong>
+          <strong>¿Qué datos guardáis de mí?</strong>
           <br />
-          Sí, desde «Mi perfil» dentro de la app. Se borran tu correo de acceso
-          y tu perfil guardado.
+          Ninguno de tu perfil: no hay cuenta ni correo, y lo que rellenas
+          vive solo en la página mientras la tienes abierta. Solo se guarda en
+          tu dispositivo tu elección del aviso de cookies.
         </p>
       </div>
 
       <p>
-        <Link href="/sign-in">Entrar en Albion Craft</Link>
+        <Link href="/">Entrar en Albion Craft</Link>
         {" · "}
         <Link href="/privacidad">Privacidad</Link>
         {" · "}

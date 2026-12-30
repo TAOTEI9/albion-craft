@@ -35,46 +35,45 @@ export default function PrivacidadPage() {
       </p>
 
       <h2>Qué datos guardamos</h2>
+      <p>
+        Albion Craft <strong>no tiene cuentas ni acceso con correo</strong>:
+        entras directo, sin registrarte. En concreto:
+      </p>
       <div className="card">
         <ul>
           <li>
-            <strong>Tu correo electrónico</strong>, a través de Clerk (el
-            proveedor de cuentas), solo para enviarte el código de acceso de un
-            solo uso y mantener tu sesión. No usamos contraseña y no pedimos
-            ningún dato de tu cuenta del juego.
-          </li>
-          <li>
-            <strong>Tu perfil de jugador</strong>: servidor, si tienes Premium,
-            capital, foco disponible, niveles de maestría y especialización,
-            lugar de crafteo o mapa de tu HO y tus ajustes. Se guarda en los
-            metadatos privados de tu cuenta Clerk: solo tú puedes verlo, nadie
-            más tiene acceso a tu perfil.
+            <strong>Tu perfil de jugador no se guarda.</strong> Servidor, si
+            tienes Premium, capital, foco disponible, niveles de maestría y
+            especialización, lugar de crafteo o mapa de tu HO y tus ajustes
+            viven solo en la memoria de la página mientras la tienes abierta.
+            Viajan a nuestro servidor únicamente dentro de cada cálculo que
+            pides (para poder calcularlo) y no se almacenan: al recargar o
+            cerrar, desaparecen y la próxima vez los rellenas de nuevo.
           </li>
           <li>
             <strong>Portales de los Caminos de Avalon</strong> que registres:
-            se guardan solo en tu dispositivo (almacenamiento local del
-            navegador), no en nuestros servidores. Si cambias de dispositivo o
-            borras los datos del navegador, se pierden.
+            tampoco se guardan; valen solo para esa visita y al recargar se
+            pierden.
           </li>
           <li>
             <strong>Tu elección de cookies</strong> (aceptar/rechazar), también
             solo en tu dispositivo.
           </li>
           <li>
-            <strong>Datos técnicos mínimos</strong> que generan los proveedores
-            de alojamiento y de cuentas al servir la página (por ejemplo,
-            registros de acceso con IP y navegador), según sus propias
-            políticas.
+            <strong>Datos técnicos mínimos</strong> que genera el proveedor
+            de alojamiento al servir la página (por ejemplo, registros de
+            acceso con IP y navegador), según sus propias políticas.
           </li>
         </ul>
       </div>
 
       <h2>Para qué y con qué base legal</h2>
       <p>
-        Únicamente para que puedas entrar y para calcular con tus datos qué te
-        conviene craftear, estudiar o qué ruta seguir. La base legal es la{" "}
-        <strong>ejecución del servicio que pides</strong> al crear tu cuenta
-        (art. 6.1.b del RGPD) y, para las cookies no necesarias si algún día
+        Únicamente para calcular con los datos que introduces qué te conviene
+        craftear, estudiar o qué ruta seguir; esos datos no se almacenan. La
+        base legal es la <strong>ejecución del servicio que pides</strong>{" "}
+        al usar la calculadora (art. 6.1.b del RGPD) y, para las cookies no
+        necesarias si algún día
         las hay, tu <strong>consentimiento</strong> (art. 6.1.a), que podrás
         retirar en cualquier momento desde el enlace «Cookies» del pie de
         página. No vendemos tus datos ni los cedemos a terceros con fines
@@ -83,20 +82,20 @@ export default function PrivacidadPage() {
 
       <h2>Quién más trata los datos</h2>
       <p>
-        Actúan como encargados del tratamiento <strong>Clerk</strong> (cuentas
-        y envío de códigos de acceso) y <strong>Vercel</strong> (alojamiento).
-        Ambos pueden tratar datos fuera de la UE (por ejemplo, en EE. UU.) con
-        las garantías que recogen sus propias políticas y cláusulas
-        contractuales. Los precios de mercado vienen del Albion Online Data
-        Project, pero a ese proyecto no se le envía ningún dato tuyo.
+        Actúa como encargado del tratamiento <strong>Vercel</strong>{" "}
+        (alojamiento), que puede tratar datos técnicos fuera de la UE (por
+        ejemplo, en EE. UU.) con las garantías que recogen sus propias
+        políticas y cláusulas contractuales. Los precios de mercado vienen
+        del Albion Online Data Project, pero a ese proyecto no se le envía
+        ningún dato tuyo.
       </p>
 
       <h2>Cookies y publicidad</h2>
       <p>
         Hoy la app <strong>no muestra publicidad</strong> ni usa cookies de
-        seguimiento o analítica: solo las necesarias para mantener tu sesión
-        (Clerk). El aviso de cookies guarda tu elección en tu dispositivo de
-        cara al futuro. Si algún día se activa publicidad, esta página se
+        seguimiento o analítica, y no necesita cookies para funcionar (no
+        hay sesión que mantener). El aviso de cookies guarda tu elección en
+        tu dispositivo de cara al futuro. Si algún día se activa publicidad, esta página se
         actualizará antes, se pedirá tu consentimiento con una plataforma de
         consentimiento válida en la UE y sin tu permiso no se cargará ningún
         anuncio ni cookie publicitaria.
@@ -104,11 +103,10 @@ export default function PrivacidadPage() {
 
       <h2>Cuánto tiempo se guardan</h2>
       <p>
-        Tu correo y tu perfil, mientras tengas cuenta. Al borrar la cuenta se
-        eliminan. Los datos que viven en tu dispositivo (portales y elección
-        de cookies) quedan hasta que los borres tú o borres los datos del
-        navegador; el borrado de cuenta también limpia los portales de ese
-        dispositivo.
+        Tu perfil y tus portales no se guardan: existen solo mientras tienes
+        la página abierta. Tu elección de cookies queda en tu dispositivo
+        hasta que la cambies o borres los datos del navegador. Los registros
+        técnicos del alojamiento se conservan según la política de Vercel.
       </p>
 
       <h2>Tus derechos (UE)</h2>
@@ -123,14 +121,13 @@ export default function PrivacidadPage() {
       <div className="card">
         <ul>
           <li>
-            <strong>Borrar tu cuenta y tus datos:</strong> directamente en la
-            app, en «Mi perfil» → «Borrar mi cuenta». Se elimina tu usuario de
-            Clerk con tu correo y tu perfil. Es inmediato y no se puede
-            deshacer.
+            <strong>Borrar tus datos:</strong> no hay cuenta que borrar ni
+            perfil guardado que eliminar; basta cerrar o recargar la página y
+            lo que hubieras rellenado desaparece.
           </li>
           <li>
-            <strong>Ver y corregir tu perfil:</strong> en «Mi perfil» puedes
-            consultar y cambiar los datos guardados en cualquier momento.
+            <strong>Ver y corregir tus datos:</strong> en «Mi perfil» ves y
+            cambias en cualquier momento los valores de esa visita.
           </li>
           <li>
             <strong>Cookies:</strong> cambia tu elección cuando quieras desde
@@ -138,9 +135,9 @@ export default function PrivacidadPage() {
           </li>
           <li>
             <strong>El resto de derechos:</strong> escribe a{" "}
-            <em>[pendiente: correo de contacto]</em> desde el correo de tu
-            cuenta, indicando qué derecho quieres ejercer. Responderemos en el
-            plazo legal (un mes, prorrogable en casos complejos).
+            <em>[pendiente: correo de contacto]</em> indicando qué derecho
+            quieres ejercer. Responderemos en el plazo legal (un mes,
+            prorrogable en casos complejos).
           </li>
           <li>
             Si crees que no hemos atendido bien tu petición, puedes reclamar
@@ -152,9 +149,8 @@ export default function PrivacidadPage() {
 
       <h2>Menores</h2>
       <p>
-        La app no está dirigida a menores de 14 años. Si eres menor de esa
-        edad, no crees una cuenta sin el consentimiento de quien ostente tu
-        patria potestad o tutela.
+        La app no está dirigida a menores de 14 años y no recoge datos
+        personales de forma continuada (no hay cuentas).
       </p>
 
       <h2>Cambios en esta política</h2>
@@ -169,7 +165,7 @@ export default function PrivacidadPage() {
         {" · "}
         <Link href="/terminos">Términos</Link>
         {" · "}
-        <Link href="/sign-in">Entrar</Link>
+        <Link href="/">Entrar</Link>
       </p>
     </main>
   );

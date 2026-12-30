@@ -1,4 +1,3 @@
-import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import Link from "next/link";
 import CookieConsent, {
@@ -11,12 +10,10 @@ export const metadata: Metadata = {
   description: "Qué craftear en Albion Online según beneficio y volumen. Herramienta de fans no oficial.",
 };
 
-const clerkConfigurado = Boolean(
-  process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && process.env.CLERK_SECRET_KEY,
-);
-
+// Sin cuentas ni login: se entra directo y los datos del jugador viven
+// solo en la memoria de la página (no se guardan en ningún sitio).
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const contenido = (
+  return (
     <html lang="es">
       <body>
         {children}
@@ -54,5 +51,4 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </body>
     </html>
   );
-  return clerkConfigurado ? <ClerkProvider>{contenido}</ClerkProvider> : contenido;
 }
