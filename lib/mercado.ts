@@ -186,16 +186,30 @@ export type HistorialItem = {
 /**
  * Historial AODP (time-scale=24) de los mejores candidatos en los 8
  * mercados y TODAS las calidades: volumen diario medio de los últimos
- * 7 días en la ciudad de venta elegida y precio medio real de venta
- * (para capar órdenes troll). Solo calidad Normal dejaba fuera objetos
- * que se venden en Bueno/Sobresaliente/etc. (p. ej. zapatos de espectro
- * T4: sin historial q1, una orden troll de 14M encabezaba el ranking
- * con volumen 0).
+ * 7 días completos en la ciudad de venta elegida y precio medio real de
+ * venta (para capar órdenes troll). Solo calidad Normal dejaba fuera
+ * objetos que se venden en Bueno/Sobresaliente/etc. (p. ej. zapatos de
+ * espectro T4: sin historial q1, una orden troll de 14M encabezaba el
+ * ranking con volumen 0).
+ *
+ * La ventana es de calendario y común a todas las series: ayer UTC y
+ * los 6 días anteriores. No vale tomar los últimos 7 registros de cada
+ * calidad/mercado, porque AODP omite días sin datos y una serie vieja o
+ * escasa acabaría promediando fechas mucho más antiguas como si fueran
+ * actuales. Un día sin registro dentro de la ventana cuenta como cero.
  */
 export async function obtenerHistorial(
   host: string,
   candidatos: ResultadoCraft[],
+  ahora = new Date(),
 ): Promise<{ historial: Map<string, HistorialItem>; aviso: string | null }> {
+  const finVentana = new Date(
+    Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth(), ahora.getUTCDate() - 1),
+  );
+  const inicioVentana = new Date(finVentana);
+  inicioVentana.setUTCDate(inicioVentana.getUTCDate() - 6);
+  const fechaInicio = inicioVentana.toISOString().slice(0, 10);
+  const fechaFin = finVentana.toISOString().slice(0, 10);
   const ciudadVenta = new Map(candidatos.map((c) => [c.id, c.venta.ciudad]));
   const acumulado = new Map<
     string,
@@ -211,19 +225,27 @@ export async function obtenerHistorial(
       const { datos } = (await fetchJsonCacheado(url)) as { datos: HistorialAodp[]; leidoEn: number };
       if (!Array.isArray(datos)) throw new Error("formato inesperado");
       for (const serie of datos) {
-        const ultimos = (serie.data ?? []).slice(-7);
-        if (ultimos.length === 0) continue;
         if (!acumulado.has(serie.item_id)) {
           acumulado.set(serie.item_id, { ventas: 0, importe: 0, porMercado: new Map() });
         }
         const a = acumulado.get(serie.item_id)!;
-        const ventas = ultimos.reduce((sum, d) => sum + (d.item_count || 0), 0);
+        // Alinear por fecha: solo cuentan los 7 días completos de la
+        // ventana; los días ausentes aportan cero al dividir entre 7.
+        const enVentana = (serie.data ?? []).filter((d) => {
+          const fecha = d.timestamp?.slice(0, 10);
+          return fecha >= fechaInicio && fecha <= fechaFin;
+        });
+        const ventas = enVentana.reduce((sum, d) => sum + (d.item_count || 0), 0);
         a.ventas += ventas;
-        a.importe += ultimos.reduce((sum, d) => sum + (d.item_count || 0) * (d.avg_price || 0), 0);
-        // Una serie por calidad: el volumen del mercado suma todas.
+        a.importe += enVentana.reduce(
+          (sum, d) => sum + (d.item_count || 0) * (d.avg_price || 0),
+          0,
+        );
+        // Una serie por calidad: el volumen del mercado suma todas,
+        // siempre sobre la misma ventana de 7 días.
         a.porMercado.set(
           serie.location,
-          (a.porMercado.get(serie.location) ?? 0) + ventas / ultimos.length,
+          (a.porMercado.get(serie.location) ?? 0) + ventas / 7,
         );
       }
     } catch {
