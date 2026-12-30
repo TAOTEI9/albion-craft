@@ -91,7 +91,15 @@ Reglas implementadas:
   Después, en la ruta, el precio de venta usado se capa a 1,3× el precio
   medio real de venta de los últimos 7 días en ese mercado (historial
   AODP; con calidad esperada, el capado es por calidad contra el precio
-  medio local de esa calidad). Si el original supera ese umbral se marca
+  medio local de esa calidad). Segundo techo solo para órdenes absurdas:
+  si además la orden supera 3× la mediana de las órdenes de las demás
+  ciudades (≥3 de referencia), el precio usado tampoco supera 1,3× esa
+  mediana entre ciudades —la media local puede venir inflada por un pico
+  de ventas caras ya pasado (gigantismo T7.1 en Fort Sterling: orden
+  troll de 7,5M, media local 59.104, cap solo local 76.835 frente a
+  ~47.000 reales y mediana de las demás ciudades 39.983; con el segundo
+  techo, 51.978)—. No se aplica si la orden no supera su media local
+  (mercado caro legítimo). Si el original supera ese umbral se marca
   `venta.precioMercadoFino` y fila/detalle avisan «precio muy por encima
   de la media, mercado fino» (`venta.precioAjustado`,
   `venta.precioReferenciaHistorica`): una orden troll de 14M no encabeza

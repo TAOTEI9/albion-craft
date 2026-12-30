@@ -368,7 +368,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
                     {fmt(f.opcion.precio)}{f.opcion.conCalidadEsperada ? " esperado" : ""} ({edadTxt(f.opcion.edadHoras)})
                     {f.opcion.precioViejo && <> · ⚠️ precio viejo, confírmalo en el juego</>}
                     {f.opcion.precioMercadoFino
-                      ? <> · ⚠️ mercado fino, capado a 1,3× la media{f.opcion.precioOriginal ? <> (orden a {fmt(f.opcion.precioOriginal)})</> : null}</>
+                      ? <> · ⚠️ mercado fino, precio capado{f.opcion.precioOriginal ? <> (orden a {fmt(f.opcion.precioOriginal)})</> : null}</>
                       : f.opcion.precioAjustado && <> · precio capado por estabilidad</>}
                     {" "}· neto {fmt(f.opcion.ingresoNeto)}/ud tras impuesto {((f.opcion.impuesto ?? 0) * 100).toFixed(0)}%{f.opcion.setup ? ` + orden ${(f.opcion.setup * 100).toFixed(1)}%` : ""}
                     {" "}· vende {f.volumen !== null ? fmt(f.volumen) : "?"}/día
@@ -467,7 +467,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       <AvisoLiquidez r={r} />
       Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
       Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
-      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>}{r.venta.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (capado a 1,3× la media local de 7 días{r.venta.precioOriginal ? <>, orden a {fmt(r.venta.precioOriginal)}</> : null})</> : r.venta.precioAjustado && <> · precio capado por estabilidad{r.venta.precioOriginal ? <> (orden a {fmt(r.venta.precioOriginal)})</> : null}</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
+      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>}{r.venta.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (capado contra la media local de 7 días y el resto de ciudades{r.venta.precioOriginal ? <>, orden a {fmt(r.venta.precioOriginal)}</> : null})</> : r.venta.precioAjustado && <> · precio capado por estabilidad{r.venta.precioOriginal ? <> (orden a {fmt(r.venta.precioOriginal)})</> : null}</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
       {r.venta.impuesto !== undefined && <> tras impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
       {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día entre todos los mercados</>} · media 7 días, todas las calidades</>}<br />
       {r.venta.calidadEsperada && (
@@ -476,7 +476,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             <span className="material" key={c.calidad}>
               {c.nombre} {(c.probabilidad * 100).toFixed(c.probabilidad < 0.01 ? 2 : 1)}% a {fmt(c.precio)}
               {c.precioOriginal !== null ? <> ({edadTxt(c.edadHoras)})</> : <> (sin precio fresco: valorado como la calidad inferior)</>}
-              {c.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (capado a 1,3× la media local)</> : c.precioAjustado && <> · precio capado por estabilidad</>}
+              {c.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (precio capado)</> : c.precioAjustado && <> · precio capado por estabilidad</>}
             </span>
           ))}
           <br /></>
@@ -484,7 +484,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       {r.venta.alternativa && (
         <>Comparativa de venta: <strong>{etiquetaVenta(r.venta)}</strong> neto {fmt(r.venta.ingresoNeto)}/ud
         {" "}frente a {etiquetaVenta(r.venta.alternativa)} a {fmt(r.venta.alternativa.precio)} ({edadTxt(r.venta.alternativa.edadHoras)}),
-        neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.setup ? " tras impuesto y orden" : " tras solo impuesto"}{r.venta.alternativa.precioMercadoFino && <> · ⚠️ precio muy por encima de la media, mercado fino (capado a 1,3× la media local)</>}.
+        neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.setup ? " tras impuesto y orden" : " tras solo impuesto"}{r.venta.alternativa.precioMercadoFino && <> · ⚠️ precio muy por encima de la media, mercado fino (precio capado)</>}.
         Gana {etiquetaVenta(r.venta)}.<br /></>
       )}
       {r.venta.esBlackMarket && <span className="aviso">⚠️ Vender en Black Market exige transportar a Caerleon cruzando zonas rojas (riesgo full loot); ese riesgo no está descontado del beneficio.<br /></span>}
