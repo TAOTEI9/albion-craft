@@ -133,7 +133,7 @@ export default function Home() {
             <option value="beneficioUnidad">Beneficio por unidad</option>
             <option value="roi">ROI</option>
             <option value="plataPorFoco">Plata por foco</option>
-            <option value="volumenDiario">Volumen diario</option>
+            <option value="volumenDiario">Volumen diario (media 7 días)</option>
           </select>
           <button className="secundario" disabled={cargando} onClick={() => cargarRanking(perfil, orden)}>{cargando ? "Actualizando…" : "Actualizar precios"}</button>
           {cargando && resultados.length === 0 && <div className="card vacio">Leyendo precios de los 8 mercados…</div>}
@@ -146,13 +146,13 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día</>}</span>
+                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día · media 7 días</>}</span>
                 </span>
               </summary>
               <div className="muted">
                 Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
                 Coste/ud {fmt(r.costeUnidad)} (tarifa estación {fmt(r.tarifaEstacion)}) · ROI {(r.roi * 100).toFixed(0)}%<br />
-                Vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}<br />
+                Vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día · media 7 días</>}<br />
                 {perfil.usarFoco && <>Foco real/ud {fmt(r.focoReal)}{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata por foco</>}<br /></>}
                 Materiales: {r.materiales.map((m) => (
                   <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.id} tam={22} /> {m.cantidadPorUnidad}× {m.id} en {m.ciudadCompra} ({edadTxt(m.edadHoras)})</span>
