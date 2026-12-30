@@ -8,6 +8,14 @@ import AdSlot from "@/components/AdSlot";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
 const edadTxt = (h: number | null) => h === null ? "sin dato" : h < 1 ? "hace <1 h" : h < 48 ? `hace ${Math.round(h)} h` : `hace ${Math.round(h / 24)} días`;
+// Un precio de material con más de 6 h puede ser una orden ya vendida que
+// AODP aún no ha actualizado (pasó con la pluma de águila en Martlock:
+// 12.987 de hace 21 h frente a 14.993 reales en el juego). El cálculo ya
+// prefiere precios frescos (≤6 h, luego ≤12 h) aunque sean algo más caros;
+// si aun así el usado pasa de 6 h, se avisa en la lista de compra para
+// confirmarlo en el juego antes de comprar.
+const PRECIO_VIEJO_HORAS = 6;
+const esPrecioViejo = (h: number | null) => h !== null && h > PRECIO_VIEJO_HORAS;
 // Etiqueta de la vía de venta: el Black Market se vende al instante a la
 // orden de compra del NPC, sin tarifa de orden.
 const etiquetaVenta = (v: { ciudad: string; esBlackMarket?: boolean }) =>
@@ -138,6 +146,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
     : null;
   const unidadesAuto = limitante ? Math.max(0, limitante.unidades) : 0;
   const plan = calcularPlan(r, modo === "auto" ? unidadesAuto : Math.max(0, Math.floor(cantidad) || 0));
+  const lineasPrecioViejo = plan.lineas.filter((l) => esPrecioViejo(l.edadHoras));
 
   const porCiudad = new Map<string, LineaCompra[]>();
   for (const l of plan.lineas) {
@@ -155,7 +164,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
     for (const [ciudad, ls] of porCiudad) {
       lineasTxt.push(`— ${ciudad}:`);
       for (const l of ls) lineasTxt.push(
-        `  [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} = ${fmt(l.subtotal)}` +
+        `  [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo: confírmalo en el juego, la orden puede ya no estar" : ""}) = ${fmt(l.subtotal)}` +
         (l.retornable
           ? ` (necesita ${fmt(l.bruta)} en total, retorno esperado ${fmt(l.retornoEsperado)})`
           : ` (sin retorno${l.artefacto ? ", artefacto" : ""})`),
@@ -233,7 +242,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
                     onChange={(e) => setMarcadas({ ...marcadas, [l.id]: e.target.checked })} />
                   <IconoObjeto id={l.id} nombre={l.nombre} tam={26} />
                   <span className={marcadas[l.id] ? "comprado" : ""}>
-                    <strong>A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}) = {fmt(l.subtotal)}
+                    <strong>A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · ⚠️ precio viejo</>}) = {fmt(l.subtotal)}
                     <br /><span className="muted">
                       {l.retornable
                         ? <>bruta necesaria {fmt(l.bruta)} − retorno esperado {fmt(l.retornoEsperado)} ({(r.retorno * 100).toFixed(1)}%) = a comprar {fmt(l.compra)}</>
@@ -255,6 +264,9 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             <span>Beneficio <strong className={plan.beneficio >= 0 ? "pos" : "neg"}>{plan.beneficio >= 0 ? "+" : ""}{fmt(plan.beneficio)}</strong> ({fmt(plan.beneficioUnidad)}/ud)</span>
             <span>ROI <strong>{(plan.roi * 100).toFixed(0)}%</strong></span>
           </div>
+          {lineasPrecioViejo.length > 0 && (
+            <div className="aviso">⚠️ Precio viejo en {lineasPrecioViejo.map((l) => `${l.nombre} en ${l.ciudad} (${edadTxt(l.edadHoras)})`).join(", ")}: la orden puede haberse vendido ya y el precio real ser otro. Confírmalo en el juego antes de comprar; la inversión y el beneficio pueden cambiar.</div>
+          )}
           {plan.diasVenta !== null && plan.diasVenta > 1 && (
             <div className="aviso">⚠️ {fmt(plan.unidades)} ud superan el volumen de {etiquetaVenta(r.venta)} ({fmt(r.volumenDiario ?? 0)}/día, media 7 días): tardarían ~{plan.diasVenta.toFixed(1)} días en venderse ahí{r.volumenTotalMercados != null && r.volumenTotalMercados > (r.volumenDiario ?? 0) && <>; repartiendo entre mercados ({fmt(r.volumenTotalMercados)}/día en total) serían ~{(plan.unidades / r.volumenTotalMercados).toFixed(1)} días</>}.</div>
           )}
@@ -324,7 +336,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       <span>La especialización baja el foco que gastas y, con la calidad esperada activada, sube la probabilidad de calidades mejores y el precio esperado; el retorno no cambia.</span><br /></>}
       Materiales: {r.materiales.map((m) => (
         <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {nombreMaterial(m.id, m.nombreEs)} en {m.ciudadCompra}
-          {m.precioUnitario !== undefined && <> a {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}) · neto {fmt(m.costeNeto)}{m.retornable === false ? " · sin retorno" : ""}</span>
+          {m.precioUnitario !== undefined && <> a {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}{esPrecioViejo(m.edadHoras) && <> · ⚠️ precio viejo, confírmalo en el juego</>}) · neto {fmt(m.costeNeto)}{m.retornable === false ? " · sin retorno" : ""}</span>
       ))}
       {r.avisos.length > 0 && <><br />⚠️ {r.avisos.join(" ")}</>}
       <br />

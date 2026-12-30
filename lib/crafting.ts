@@ -691,9 +691,25 @@ function mejorPrecio(
 ): Candidato | null {
   const filtrados = candidatosPrecio(precios, tipo, edadMaxHoras, ahora, calidad);
   if (filtrados.length === 0) return null;
-  return tipo === "compra"
-    ? filtrados.reduce((a, b) => (b.precio < a.precio ? b : a))
-    : filtrados.reduce((a, b) => (b.precio > a.precio ? b : a));
+  if (tipo !== "compra") {
+    return filtrados.reduce((a, b) => (b.precio > a.precio ? b : a));
+  }
+  // Materiales: el precio «del momento» no existe en AODP (depende de que
+  // un jugador abra ese mercado con el cliente), así que se prefiere el
+  // precio fresco aunque sea algo más caro: primero ≤6 h, luego ≤12 h, y
+  // solo si no hay alternativa fresca se usa uno viejo (la interfaz avisa
+  // si el usado pasa de 6 h). Caso real: pluma de águila en Martlock a
+  // 12.987 de hace 21 h ya no existía en el juego (14.993 reales).
+  // Tope de sobreprecio del 50% para no pagar el doble por frescura.
+  const masBarato = (cs: Candidato[]) => cs.reduce((a, b) => (b.precio < a.precio ? b : a));
+  const barato = masBarato(filtrados);
+  for (const limiteHoras of [6, 12]) {
+    const frescos = filtrados.filter((c) => c.edad !== null && c.edad <= limiteHoras);
+    if (frescos.length === 0) continue;
+    const fresco = masBarato(frescos);
+    if (fresco.precio <= barato.precio * 1.5) return fresco;
+  }
+  return barato;
 }
 
 // ---------------------------------------------------------------------------
