@@ -158,6 +158,7 @@ export type ResultadoCraft = {
     ingresoNeto: number;
     precioReferenciaHistorica?: number | null; // precio medio real de venta 7d (AODP)
     precioAjustado?: boolean; // true si el precio se capó a la referencia histórica
+    precioSinValidar?: boolean; // sin ventas registradas 7d: precio no contrastado
   };
   beneficioUnidad: number; // escenario principal (según perfil.usarFoco)
   beneficioConFoco: number;
@@ -780,9 +781,21 @@ export function ajustarVentaAHistorico(
   perfil: Perfil,
 ): ResultadoCraft {
   if (!precioMedioHistorico || precioMedioHistorico <= 0) {
+    // Sin ventas registradas en 7 días en ningún mercado ni calidad no
+    // hay referencia contra la que validar el precio: puede ser una
+    // orden troll. Se marca sin validar; el ranking lo deja fuera y el
+    // buscador lo muestra con aviso.
     return {
       ...resultado,
-      venta: { ...resultado.venta, precioReferenciaHistorica: precioMedioHistorico ?? null },
+      venta: {
+        ...resultado.venta,
+        precioReferenciaHistorica: precioMedioHistorico ?? null,
+        precioSinValidar: true,
+      },
+      avisos: [
+        ...resultado.avisos,
+        "Sin ventas registradas en 7 días en ningún mercado: precio de venta sin validar, beneficio teórico.",
+      ],
     };
   }
   if (resultado.venta.precio <= 2.5 * precioMedioHistorico) {

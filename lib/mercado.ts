@@ -176,6 +176,7 @@ type HistorialAodp = {
 export type HistorialItem = {
   volumenCiudadVenta: number | null; // ventas/día en la ciudad de venta (0 = sin ventas)
   precioMedio: number | null; // precio medio real de venta 7d, todos los mercados
+  ventasRegistradas: number | null; // ventas 7d todos los mercados/calidades (null = historial falló)
   // Ventas/día (media 7 días) por mercado, en el orden de CIUDADES_MERCADO;
   // null si el historial falló y no se puede saber.
   volumenPorMercado: { ciudad: string; volumenDiario: number }[] | null;
@@ -184,8 +185,12 @@ export type HistorialItem = {
 
 /**
  * Historial AODP (time-scale=24) de los mejores candidatos en los 8
- * mercados: volumen diario medio de los últimos 7 días en la ciudad de
- * venta elegida y precio medio real de venta (para capar órdenes troll).
+ * mercados y TODAS las calidades: volumen diario medio de los últimos
+ * 7 días en la ciudad de venta elegida y precio medio real de venta
+ * (para capar órdenes troll). Solo calidad Normal dejaba fuera objetos
+ * que se venden en Bueno/Sobresaliente/etc. (p. ej. zapatos de espectro
+ * T4: sin historial q1, una orden troll de 14M encabezaba el ranking
+ * con volumen 0).
  */
 export async function obtenerHistorial(
   host: string,
@@ -194,14 +199,14 @@ export async function obtenerHistorial(
   const ciudadVenta = new Map(candidatos.map((c) => [c.id, c.venta.ciudad]));
   const acumulado = new Map<
     string,
-    { volumenCiudad: number; ventas: number; importe: number; porMercado: Map<string, number> }
+    { ventas: number; importe: number; porMercado: Map<string, number> }
   >();
   const grupos = lotes(candidatos.map((c) => c.id), 40);
   let errores = 0;
   await enParalelo(grupos, 4, async (grupo) => {
     const url =
       `${host}/api/v2/stats/history/${grupo.join(",")}.json` +
-      `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1&time-scale=24`;
+      `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1,2,3,4,5&time-scale=24`;
     try {
       const { datos } = (await fetchJsonCacheado(url)) as { datos: HistorialAodp[]; leidoEn: number };
       if (!Array.isArray(datos)) throw new Error("formato inesperado");
@@ -209,16 +214,17 @@ export async function obtenerHistorial(
         const ultimos = (serie.data ?? []).slice(-7);
         if (ultimos.length === 0) continue;
         if (!acumulado.has(serie.item_id)) {
-          acumulado.set(serie.item_id, { volumenCiudad: 0, ventas: 0, importe: 0, porMercado: new Map() });
+          acumulado.set(serie.item_id, { ventas: 0, importe: 0, porMercado: new Map() });
         }
         const a = acumulado.get(serie.item_id)!;
         const ventas = ultimos.reduce((sum, d) => sum + (d.item_count || 0), 0);
         a.ventas += ventas;
         a.importe += ultimos.reduce((sum, d) => sum + (d.item_count || 0) * (d.avg_price || 0), 0);
-        a.porMercado.set(serie.location, ventas / ultimos.length);
-        if (serie.location === ciudadVenta.get(serie.item_id)) {
-          a.volumenCiudad = ventas / ultimos.length;
-        }
+        // Una serie por calidad: el volumen del mercado suma todas.
+        a.porMercado.set(
+          serie.location,
+          (a.porMercado.get(serie.location) ?? 0) + ventas / ultimos.length,
+        );
       }
     } catch {
       errores++;
@@ -230,8 +236,13 @@ export async function obtenerHistorial(
     historial.set(candidato.id, {
       // Sin serie en la ciudad de venta = no se vende ahí (volumen 0),
       // salvo que el historial haya fallado y no se pueda saber.
-      volumenCiudadVenta: a ? Math.round(a.volumenCiudad * 10) / 10 : errores > 0 ? null : 0,
+      volumenCiudadVenta: a
+        ? Math.round((a.porMercado.get(ciudadVenta.get(candidato.id) ?? "") ?? 0) * 10) / 10
+        : errores > 0
+          ? null
+          : 0,
       precioMedio: a && a.ventas > 0 ? Math.round(a.importe / a.ventas) : null,
+      ventasRegistradas: a ? a.ventas : errores > 0 ? null : 0,
       // Sin serie en un mercado = 0 ventas registradas ahí (Black Market
       // incluido solo si AODP devuelve serie; si no, sale a 0).
       volumenPorMercado:

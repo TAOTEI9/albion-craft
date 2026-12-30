@@ -197,23 +197,42 @@ export async function POST(req: Request) {
   // los precios troll que luego se capan no dejen fuera a los buenos.
   const pool = new Map<string, ResultadoCraft>();
   for (const orden of [filtros.orden, "plataPorFoco", "beneficioUnidad"] as Orden[]) {
-    for (const r of [...resultados].sort(comparar(orden)).slice(0, 250)) pool.set(r.id, r);
+    for (const r of [...resultados].sort(comparar(orden)).slice(0, 400)) pool.set(r.id, r);
   }
   const mejores = [...pool.values()];
   const { historial, aviso: avisoHistorial } = await obtenerHistorial(host, mejores);
   if (avisoHistorial) avisos.push(avisoHistorial);
-  const conVolumen = mejores.map((r) => {
-    const h = historial.get(r.id);
-    const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil);
-    const conVol = aplicarVolumen(ajustado, h?.volumenCiudadVenta ?? null, perfil);
-    if (h?.volumenCiudadVenta === 0) {
-      conVol.avisos = [
-        ...conVol.avisos,
-        `Sin ventas registradas en 7 días en ${r.venta.ciudad}: potencial diario a cero en esa ciudad.`,
-      ];
-    }
-    return conVol;
-  });
+  let sinValidar = 0;
+  const conVolumen = mejores
+    .map((r) => {
+      const h = historial.get(r.id);
+      const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil);
+      const conVol = aplicarVolumen(ajustado, h?.volumenCiudadVenta ?? null, perfil);
+      if (h?.volumenCiudadVenta === 0 && (h?.ventasRegistradas ?? 0) > 0) {
+        conVol.avisos = [
+          ...conVol.avisos,
+          `Sin ventas registradas en 7 días en ${r.venta.ciudad}: potencial diario a cero en esa ciudad.`,
+        ];
+      }
+      return conVol;
+    })
+    .filter((r) => {
+      // Precio sin validar con historial leído = sin ventas en 7 días en
+      // ningún mercado: fuera del ranking, que una orden troll no lo
+      // encabece. Si el historial falló (ventasRegistradas null) no se
+      // excluye a ciegas.
+      const h = historial.get(r.id);
+      if (r.venta.precioSinValidar && h?.ventasRegistradas === 0) {
+        sinValidar++;
+        return false;
+      }
+      return true;
+    });
+  if (sinValidar > 0) {
+    avisos.push(
+      `${sinValidar} objetos fuera del ranking por precio sin validar (sin ventas registradas en 7 días en ningún mercado).`,
+    );
+  }
   conVolumen.sort(comparar(filtros.orden));
 
   return NextResponse.json({

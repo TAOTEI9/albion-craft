@@ -41,7 +41,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
       Vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
       {r.venta.impuesto !== undefined && <> tras impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
-      {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día · media 7 días</>}<br />
+      {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {r.venta.ciudad}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día entre todos los mercados</>} · media 7 días, todas las calidades</>}<br />
       Potencial {fmt(r.potencialDiario)} plata/día con {fmt(r.unidadesPotenciales)} ud/día (limita: {r.factorLimitante})<br />
       {r.volumenPorMercado && (
         <>
@@ -304,7 +304,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día · media 7 días</>}</span>
+                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {r.venta.ciudad}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} />
