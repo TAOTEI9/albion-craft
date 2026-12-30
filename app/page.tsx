@@ -52,7 +52,7 @@ type Resultado = {
     ingresoNeto: number; modo?: string; esBlackMarket?: boolean;
     alternativa?: { ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number; ingresoNeto: number; modo?: string; esBlackMarket?: boolean } | null;
   };
-  beneficioUnidad: number; roi: number; focoReal: number; plataPorFoco: number | null;
+  beneficioUnidad: number; roi: number; focoReal: number; focoBaseUnidad?: number; fce?: number; plataPorFoco: number | null;
   volumenDiario: number | null; unidadesPotenciales: number; potencialDiario: number; factorLimitante: string;
   volumenPorMercado?: { ciudad: string; volumenDiario: number }[] | null;
   volumenTotalMercados?: number | null;
@@ -296,7 +296,8 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
           <br />
         </>
       )}
-      {perfil.usarFoco && <>Foco real/ud {fmt(r.focoReal)}{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata por foco</>}<br /></>}
+      {perfil.usarFoco && <>Foco/ud <strong>{fmt(r.focoReal)}</strong>{r.focoBaseUnidad !== undefined && r.focoBaseUnidad > r.focoReal + 0.5 && <> (base {fmt(r.focoBaseUnidad)}, tu maestría/especialización lo baja)</>}{r.plataPorFoco !== null && <> · <strong>{r.plataPorFoco.toFixed(1)} plata por foco</strong></>}{r.focoReal > 0 && <> · con tu foco ({fmt(perfil.focoDisponible)}) crafteas {fmt(Math.floor(perfil.focoDisponible / r.focoReal))} ud</>}<br />
+      <span>La especialización no sube el beneficio por unidad ni el retorno: baja el foco que gastas, así que crafteas más unidades con el mismo foco.</span><br /></>}
       Materiales: {r.materiales.map((m) => (
         <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {nombreMaterial(m.id, m.nombreEs)} en {m.ciudadCompra}
           {m.precioUnitario !== undefined && <> a {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}) · neto {fmt(m.costeNeto)}{m.retornable === false ? " · sin retorno" : ""}</span>
@@ -504,6 +505,7 @@ export default function Home() {
                           <span className={calculoBuscado.resultado.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>
                             {calculoBuscado.resultado.beneficioUnidad >= 0 ? "+" : ""}{fmt(calculoBuscado.resultado.beneficioUnidad)} plata/ud
                             {calculoBuscado.rentable ? " · rentable" : " · no rentable con estos precios"}
+                            {perfil.usarFoco && <> · foco {fmt(calculoBuscado.resultado.focoReal)}/ud{calculoBuscado.resultado.plataPorFoco !== null && <> · {calculoBuscado.resultado.plataPorFoco.toFixed(1)} plata/foco</>}</>}
                           </span>
                         ) : <span className="neg beneficio">Sin cálculo posible: {calculoBuscado.motivo}</span>}
                       </span>
@@ -550,7 +552,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}</span>
+                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}</>}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} />
@@ -780,7 +782,7 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
       </>)}
 
       <h2>Maestría y especialización</h2>
-      <p className="muted">Elige rama, maestría y especialización de las listas, sin teclear nombres. Afectan al foco que gastas: maestría +30 de eficiencia por nivel, especialización propia +280.</p>
+      <p className="muted">Elige rama, maestría y especialización de las listas, sin teclear nombres. Ojo: <strong>no suben el beneficio por unidad ni el retorno</strong>; bajan el foco que gastas por unidad (maestría +30 de eficiencia por nivel, especialización propia +280), así que con el mismo foco crafteas más unidades y suben la plata por foco y el potencial diario. Al aplicar, míralo en «foco/ud» y «plata/foco» de cada objeto.</p>
       {perfil.niveles.map((n, i) => {
         const ramaInfo = ramas.find((r) => r.codigo === n.rama);
         const cambiar = (cambios: Partial<typeof n>) => {
