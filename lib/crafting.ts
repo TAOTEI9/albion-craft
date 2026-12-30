@@ -41,7 +41,7 @@ export type ItemCraft = {
   receta: MaterialReceta[];
   cantidadCraft: number; // unidades que produce un crafteo (comida 10, pociones 5…)
   plataReceta: number; // plata que cobra la receta por crafteo, si la hay
-  focoBase: number; // foco base por crafteo (sin eficiencia), del archivo del juego
+  focoBase: number; // foco base POR UNIDAD producida (sin eficiencia), del archivo del juego
   fame: number; // fame de crafteo por unidad, sin premium
   itemValue: number; // por unidad
 };
@@ -531,10 +531,17 @@ export function fceParaItem(item: ItemCraft, niveles: NivelRama[]): FceCalculado
   return { fce: maestria + specPropia + hermanas, maestria, specPropia, hermanas };
 }
 
-/** Foco real por unidad: base × 0,5^(FCE/10000). */
+/**
+ * Foco real por unidad: base × 0,5^(FCE/10000).
+ * OJO: en el archivo del juego, focoBase es POR UNIDAD producida, no por
+ * crafteo: un crafteo de 10 pociones Tornado T4 cuesta 56×10=560 de foco
+ * base, y uno de 5 Major Healing .1 cuesta 968×5=4.840 (la UI del juego
+ * cobra ~3.461 con especialización, verificado en guías actuales).
+ * Dividir entre cantidadCraft infravaloraba el foco de comida/pociones
+ * por el tamaño del lote (×5–×10).
+ */
 export function focoRealUnidad(item: ItemCraft, fce: number): number {
-  const baseUnidad = item.focoBase / Math.max(1, item.cantidadCraft);
-  return baseUnidad * 0.5 ** (fce / 10000);
+  return item.focoBase * 0.5 ** (fce / 10000);
 }
 
 // ---------------------------------------------------------------------------
@@ -981,7 +988,7 @@ export function calcularCraft(
     beneficioConFoco: conFoco.beneficio,
     beneficioSinFoco: sinFoco.beneficio,
     roi: escPrincipal.costeUnidad > 0 ? escPrincipal.beneficio / escPrincipal.costeUnidad : 0,
-    focoBaseUnidad: item.focoBase / Math.max(1, item.cantidadCraft),
+    focoBaseUnidad: item.focoBase,
     fce,
     focoReal,
     plataPorFoco: focoReal > 0 ? (conFoco.beneficio - sinFoco.beneficio) / focoReal : null,

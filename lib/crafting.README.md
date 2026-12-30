@@ -17,7 +17,7 @@ sin token se queda sin cuota). Genera:
   `T4_METALBAR_LEVEL1@1`). Campos: `id, baseId, nombre, nombreEs, tier,
   enchant, categoria, subcategoria, linea, ciudadBono, refinado,
   receta[{id,cantidad,retornable,artefacto?}], cantidadCraft, plataReceta,
-  focoBase (por crafteo), fame (por unidad, sin premium), itemValue (por
+  focoBase (por unidad producida; un crafteo en lote cuesta focoBase × cantidadCraft), fame (por unidad, sin premium), itemValue (por
   unidad)`. Excluye carnicería (`meat_*`) y prototipos. Receta elegida: la
   que no usa tokens de facción/favor. Item value de equipo = suma de item
   values de ingredientes ÷ unidades (T4 Broadsword = 384). Fame: tabla por
