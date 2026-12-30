@@ -4,6 +4,7 @@ import {
   aplicarVolumen,
   calcularCraft,
   categoriaDesdeTexto,
+  itemTieneCalidad,
   ITEMS,
   type BonoDiario,
   type ModoVenta,
@@ -150,7 +151,11 @@ export async function POST(req: Request) {
 
   const [bono, preciosResultado] = await Promise.all([
     obtenerBonoDiario(perfil.servidor, filtros),
-    obtenerPrecios(host, [...idsPrecios]),
+    obtenerPrecios(
+      host,
+      [...idsPrecios],
+      perfil.calidadEsperada ? candidatos.filter(itemTieneCalidad).map((i) => i.id) : [],
+    ),
   ]);
   if (bono.aviso) avisos.push(bono.aviso);
   if (preciosResultado.lotesOk === 0) {
@@ -206,7 +211,7 @@ export async function POST(req: Request) {
   const conVolumen = mejores
     .map((r) => {
       const h = historial.get(r.id);
-      const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil);
+      const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil, h?.precioMedioPorCalidad);
       // Volumen de la ciudad de venta FINAL (el ajuste anti-troll puede
       // cambiar ciudad ↔ Black Market), desde el desglose por mercado.
       const volumenFinal =
@@ -259,6 +264,7 @@ export async function POST(req: Request) {
       soloRentables: filtros.soloRentables,
       lugarCrafteo: perfil.lugarCrafteo,
       usarFoco: perfil.usarFoco,
+      calidadEsperada: perfil.calidadEsperada,
     },
     bonoDiario: { fuente: bono.fuente, bonos: bono.bonos },
     avisos,

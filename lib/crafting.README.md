@@ -60,6 +60,17 @@ Reglas implementadas:
   acentos («Espadas», «Armadura de cuero», «Refinado de mineral»…),
   especialización por nombre EN/ES, línea o subcategoría («Broadsword»,
   «Espada ancha»); en refinado, spec por tier («T6»).
+- Calidad esperada (equipo, `perfil.calidadEsperada`, defecto sí): una
+  tirada base Normal 68,9% · Bueno 25% · Sobresaliente 5% · Excelente 1% ·
+  Obra maestra 0,1%; los puntos de calidad añaden tiradas y se queda el
+  mejor resultado (cada 100 puntos una tirada garantizada, el resto es la
+  probabilidad de otra). Puntos: maestría +0,75/nivel, spec propia
+  +6,75/nivel, hermanas +0,75/nivel aprox., foco +50; ciudad/HO y bono
+  diario no dan puntos. Cada vía de venta se valora Σ probabilidad ×
+  precio de cada calidad en ese mercado (AODP `qualities=1..5`; sin
+  precio fresco de una calidad se usa el de la inferior), con ingreso
+  esperado con/sin foco por separado. Comida/pociones/refinados sin
+  calidades. Interruptor apagado = solo calidad Normal.
 - Costes: materiales a la orden de venta más barata entre las 7 ciudades
   (sin Black Market), tarifa = itemValue × 0,1125 × tarifa/100
   (`tarifaHO` en HO). Venta comparada entre dos vías y gana la de mayor
@@ -74,7 +85,9 @@ Reglas implementadas:
   `edadMaxHoras` y, con ≥3 ciudades, compras <20% de la mediana y ventas
   >3× la mediana. Además, en la ruta, si el precio de venta supera 2,5× el
   precio medio real de venta de los últimos 7 días (historial AODP), el
-  ingreso se recalcula con ese precio medio (`venta.precioAjustado`,
+  ingreso se recalcula con ese precio medio (con calidad esperada, el
+  capado es por calidad contra el precio medio de esa calidad)
+  (`venta.precioAjustado`,
   `venta.precioReferenciaHistorica` y aviso en la fila): una orden troll de
   14M en una ciudad sin competencia no encabeza el ranking. Cada precio
   lleva fecha y edad en horas.
@@ -148,7 +161,8 @@ bono diario) no tumban la respuesta: van en `avisos` y se calcula con lo
 que hay, sin inventar datos.
 
 Cómo trabaja: precios AODP (`europe|west|east.albion-online-data.com`,
-8 mercados, `qualities=1`) en lotes de 200 ids, concurrencia 6, caché
+8 mercados, `qualities=1` y `2,3,4,5` solo para objetos con calidad
+esperada) en lotes de 200 ids, concurrencia 4, caché
 15 min (memoria + `revalidate`); historial (`time-scale=24`, media de los últimos 7 días en los 8 mercados:
 volumen en la ciudad de venta y precio medio real para el anti-troll) solo
 para un pool de hasta ~450 mejores candidatos (top por el orden pedido ∪

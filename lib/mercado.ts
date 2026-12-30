@@ -126,6 +126,7 @@ export async function obtenerBonoDiario(
 type PrecioAodp = {
   item_id: string;
   city: string;
+  quality?: number;
   sell_price_min: number;
   sell_price_min_date: string;
   buy_price_max: number;
@@ -135,16 +136,23 @@ type PrecioAodp = {
 export async function obtenerPrecios(
   host: string,
   ids: string[],
+  idsConCalidad: string[] = [],
 ): Promise<{ precios: PreciosPorId; lotesOk: number; lotesTotal: number; errores: string[]; preciosLeidosEn: number }> {
   const precios: PreciosPorId = new Map();
   let preciosLeidosEn = Date.now();
-  const grupos = lotes(ids, 200);
   const errores: string[] = [];
   let lotesOk = 0;
-  await enParalelo(grupos, 6, async (grupo) => {
+  // Calidad Normal para todo (materiales y venta conservadora) y
+  // calidades 2–5 solo para los objetos con calidad esperada: pedirlas
+  // para miles de materiales multiplicaría la respuesta sin usarlas.
+  const peticiones: { grupo: string[]; calidades: string }[] = [
+    ...lotes(ids, 200).map((grupo) => ({ grupo, calidades: "1" })),
+    ...lotes([...new Set(idsConCalidad)], 200).map((grupo) => ({ grupo, calidades: "2,3,4,5" })),
+  ];
+  await enParalelo(peticiones, 4, async ({ grupo, calidades }) => {
     const url =
       `${host}/api/v2/stats/prices/${grupo.join(",")}.json` +
-      `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1`;
+      `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=${calidades}`;
     try {
       const { datos, leidoEn } = (await fetchJsonCacheado(url)) as { datos: PrecioAodp[]; leidoEn: number };
       if (leidoEn < preciosLeidosEn) preciosLeidosEn = leidoEn;
@@ -154,6 +162,7 @@ export async function obtenerPrecios(
         if (!precios.has(p.item_id)) precios.set(p.item_id, []);
         precios.get(p.item_id)!.push({
           ciudad: p.city,
+          calidad: p.quality ?? 1,
           ventaMin: p.sell_price_min || 0,
           ventaFecha: p.sell_price_min_date ?? null,
           compraMax: p.buy_price_max || 0,
@@ -164,18 +173,20 @@ export async function obtenerPrecios(
       errores.push(e instanceof Error ? e.message : "error desconocido");
     }
   });
-  return { precios, lotesOk, lotesTotal: grupos.length, errores, preciosLeidosEn };
+  return { precios, lotesOk, lotesTotal: peticiones.length, errores, preciosLeidosEn };
 }
 
 type HistorialAodp = {
   location: string;
   item_id: string;
+  quality?: number;
   data: { item_count: number; avg_price: number; timestamp: string }[];
 };
 
 export type HistorialItem = {
   volumenCiudadVenta: number | null; // ventas/día en la ciudad de venta (0 = sin ventas)
   precioMedio: number | null; // precio medio real de venta 7d, todos los mercados
+  precioMedioPorCalidad: (number | null)[]; // idem por calidad 1..5 (anti-troll por calidad)
   ventasRegistradas: number | null; // ventas 7d todos los mercados/calidades (null = historial falló)
   // Ventas/día (media 7 días) por mercado, en el orden de CIUDADES_MERCADO;
   // null si el historial falló y no se puede saber.
@@ -213,7 +224,12 @@ export async function obtenerHistorial(
   const ciudadVenta = new Map(candidatos.map((c) => [c.id, c.venta.ciudad]));
   const acumulado = new Map<
     string,
-    { ventas: number; importe: number; porMercado: Map<string, number> }
+    {
+      ventas: number;
+      importe: number;
+      porMercado: Map<string, number>;
+      porCalidad: { ventas: number; importe: number }[];
+    }
   >();
   const grupos = lotes(candidatos.map((c) => c.id), 40);
   let errores = 0;
@@ -226,7 +242,12 @@ export async function obtenerHistorial(
       if (!Array.isArray(datos)) throw new Error("formato inesperado");
       for (const serie of datos) {
         if (!acumulado.has(serie.item_id)) {
-          acumulado.set(serie.item_id, { ventas: 0, importe: 0, porMercado: new Map() });
+          acumulado.set(serie.item_id, {
+            ventas: 0,
+            importe: 0,
+            porMercado: new Map(),
+            porCalidad: Array.from({ length: 5 }, () => ({ ventas: 0, importe: 0 })),
+          });
         }
         const a = acumulado.get(serie.item_id)!;
         // Alinear por fecha: solo cuentan los 7 días completos de la
@@ -236,11 +257,15 @@ export async function obtenerHistorial(
           return fecha >= fechaInicio && fecha <= fechaFin;
         });
         const ventas = enVentana.reduce((sum, d) => sum + (d.item_count || 0), 0);
-        a.ventas += ventas;
-        a.importe += enVentana.reduce(
+        const importe = enVentana.reduce(
           (sum, d) => sum + (d.item_count || 0) * (d.avg_price || 0),
           0,
         );
+        a.ventas += ventas;
+        a.importe += importe;
+        const calidad = Math.min(5, Math.max(1, serie.quality ?? 1));
+        a.porCalidad[calidad - 1].ventas += ventas;
+        a.porCalidad[calidad - 1].importe += importe;
         // Una serie por calidad: el volumen del mercado suma todas,
         // siempre sobre la misma ventana de 7 días.
         a.porMercado.set(
@@ -264,6 +289,11 @@ export async function obtenerHistorial(
           ? null
           : 0,
       precioMedio: a && a.ventas > 0 ? Math.round(a.importe / a.ventas) : null,
+      precioMedioPorCalidad: [0, 1, 2, 3, 4].map((i) =>
+        a && a.porCalidad[i].ventas > 0
+          ? Math.round(a.porCalidad[i].importe / a.porCalidad[i].ventas)
+          : null,
+      ),
       ventasRegistradas: a ? a.ventas : errores > 0 ? null : 0,
       // Sin serie en un mercado = 0 ventas registradas ahí (Black Market
       // incluido solo si AODP devuelve serie; si no, sale a 0).

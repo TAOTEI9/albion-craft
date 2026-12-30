@@ -5,6 +5,7 @@ import {
   calcularCraft,
   categoriaDesdeTexto,
   edadHoras,
+  itemTieneCalidad,
   normalizarTexto,
   ITEMS,
   ITEM_POR_ID,
@@ -155,7 +156,7 @@ export async function POST(req: Request) {
   const idsPrecios = [item.id, ...item.receta.map((m) => m.id)];
   const [bono, preciosResultado] = await Promise.all([
     obtenerBonoDiario(perfil.servidor),
-    obtenerPrecios(host, idsPrecios),
+    obtenerPrecios(host, idsPrecios, perfil.calidadEsperada && itemTieneCalidad(item) ? [item.id] : []),
   ]);
   if (bono.aviso) avisos.push(bono.aviso);
   if (preciosResultado.lotesOk === 0) {
@@ -205,13 +206,15 @@ export async function POST(req: Request) {
       id: precioId,
       nombreEs: ITEM_POR_ID.get(precioId)?.nombreEs ?? null,
       esElObjeto: precioId === item.id,
-      porCiudad: (preciosResultado.precios.get(precioId) ?? []).map((p) => ({
+      porCiudad: (preciosResultado.precios.get(precioId) ?? [])
+        .filter((p) => (p.calidad ?? 1) === 1)
+        .map((p) => ({
         ciudad: p.ciudad,
         ventaMin: p.ventaMin,
         ventaEdadHoras: edadHoras(p.ventaFecha, ahora),
         compraMax: p.compraMax,
-        compraEdadHoras: edadHoras(p.compraFecha, ahora),
-      })),
+          compraEdadHoras: edadHoras(p.compraFecha, ahora),
+        })),
     }));
     return NextResponse.json({
       ...base,
@@ -225,7 +228,7 @@ export async function POST(req: Request) {
   const { historial, aviso: avisoHistorial } = await obtenerHistorial(host, [calculo.resultado]);
   if (avisoHistorial) avisos.push(avisoHistorial);
   const h = historial.get(item.id);
-  const ajustado = ajustarVentaAHistorico(calculo.resultado, h?.precioMedio ?? null, perfil);
+  const ajustado = ajustarVentaAHistorico(calculo.resultado, h?.precioMedio ?? null, perfil, h?.precioMedioPorCalidad);
   const volumenFinal =
     h?.volumenPorMercado?.find((m) => m.ciudad === ajustado.venta.ciudad)?.volumenDiario ??
     h?.volumenCiudadVenta ??

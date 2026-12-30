@@ -83,6 +83,7 @@ const CIUDADES_COMPRA = CIUDADES_MERCADO.filter((c) => c !== "Black Market");
 
 export type PrecioCiudad = {
   ciudad: string;
+  calidad?: number; // 1 Normal … 5 Obra maestra (sin dato = 1)
   ventaMin: number; // sell_price_min de AODP (0 = sin dato)
   ventaFecha: string | null;
   compraMax: number; // buy_price_max de AODP (0 = sin dato)
@@ -99,6 +100,23 @@ export type BonoDiario = {
 
 export type ModoVenta = "orden" | "instantanea";
 
+/** Precio y probabilidad de una calidad dentro de una vía de venta. */
+export type CalidadVenta = {
+  calidad: number; // 1..5
+  nombre: string;
+  probabilidad: number; // escenario principal (con/sin foco según perfil)
+  probabilidadConFoco: number;
+  probabilidadSinFoco: number;
+  precio: number; // precio usado (esperado si falta el de esa calidad)
+  precioOriginal: number | null; // precio AODP de esa calidad en ese mercado
+  fechaPrecio: string | null;
+  edadHoras: number | null;
+  ingresoNeto: number; // neto si sale esta calidad
+  estimado: boolean; // sin precio propio fresco: se usa el de la calidad inferior
+  precioAjustado?: boolean; // capado contra el historial de su calidad
+  precioReferenciaHistorica?: number | null;
+};
+
 /** Una vía de venta concreta: orden en una ciudad o instantánea en BM. */
 export type OpcionVenta = {
   modo: ModoVenta;
@@ -110,6 +128,18 @@ export type OpcionVenta = {
   setup: number; // 0.025 en orden de venta, 0 en instantánea
   ingresoNeto: number;
   esBlackMarket: boolean;
+  // Calidad esperada al craftear (solo equipo con el interruptor activo):
+  // `precio` e `ingresoNeto` ya son el valor esperado Σ probabilidad ×
+  // precio/neto de cada calidad en este mercado.
+  calidadEsperada?: {
+    puntos: number; // puntos de calidad del escenario principal
+    puntosConFoco: number;
+    puntosSinFoco: number;
+    ingresoNetoConFoco: number;
+    ingresoNetoSinFoco: number;
+    precioNormal: number; // precio de calidad Normal en este mercado
+    calidades: CalidadVenta[];
+  } | null;
 };
 
 export type OpcionesCalculo = {
@@ -503,6 +533,72 @@ export function focoRealUnidad(item: ItemCraft, fce: number): number {
 }
 
 // ---------------------------------------------------------------------------
+// Calidad esperada al craftear
+// ---------------------------------------------------------------------------
+//
+// Mecánica (guía actual de albionfreemarket.com, sept. 2026, y nodos de la
+// wiki): una tirada base da Normal 68,9% · Bueno 25% · Sobresaliente 5% ·
+// Excelente 1% · Obra maestra 0,1%. Los puntos de calidad añaden tiradas
+// extra y el objeto se queda con el mejor resultado: cada 100 puntos, una
+// tirada garantizada más, y el resto es la probabilidad de otra.
+// Puntos: maestría +0,75/nivel; especialización propia +0,75 compartidos
+// +6 específicos por nivel; especializaciones hermanas +0,75/nivel aprox.
+// (las de artefacto dan +0,38 compartidos: se aproxima a 0,75 porque el
+// perfil no distingue qué hermanas son de artefacto); craftear con foco
+// +50. La ciudad/HO y el bono diario NO dan puntos de calidad: solo
+// retorno. La comida de calidad de crafteo tampoco entra (el perfil no
+// la recoge). Es una estimación: el resultado de cada crafteo es azar.
+
+export const NOMBRES_CALIDAD = ["Normal", "Bueno", "Sobresaliente", "Excelente", "Obra maestra"];
+
+/** ¿El objeto sale con calidad al craftearlo? Equipo sí; refinados,
+ *  comida y pociones no tienen calidades. */
+export function itemTieneCalidad(item: ItemCraft): boolean {
+  return !item.refinado && item.categoria !== "food" && item.categoria !== "potion";
+}
+
+export type PuntosCalidad = {
+  total: number;
+  maestria: number;
+  especializacion: number;
+  hermanas: number;
+  foco: number;
+};
+
+export function puntosCalidad(item: ItemCraft, niveles: NivelRama[], conFoco: boolean): PuntosCalidad {
+  let maestria = 0;
+  let especializacion = 0;
+  let hermanas = 0;
+  for (const nivel of niveles ?? []) {
+    const ramaCoincide = categoriaDesdeTexto(nivel.rama) === item.categoria;
+    if (ramaCoincide) maestria = Math.max(maestria, 0.75 * (nivel.maestria || 0));
+    if (!nivel.especializacion || !nivel.nivelSpec) continue;
+    if (esSpecPropia(item, nivel.especializacion)) {
+      especializacion = Math.max(especializacion, 6.75 * nivel.nivelSpec);
+    } else if (ramaCoincide) {
+      hermanas += 0.75 * nivel.nivelSpec;
+    }
+  }
+  const foco = conFoco ? 50 : 0;
+  return { total: maestria + especializacion + hermanas + foco, maestria, especializacion, hermanas, foco };
+}
+
+/** Probabilidad de cada calidad (1..5) con esos puntos: mejor de
+ *  1 + floor(puntos/100) tiradas, más otra con probabilidad resto/100. */
+export function probabilidadesCalidad(puntos: number): number[] {
+  const base = [0.689, 0.25, 0.05, 0.01, 0.001];
+  const acumulada: number[] = [];
+  base.reduce((sum, p, i) => (acumulada[i] = sum + p), 0);
+  const tiradas = 1 + Math.floor(Math.max(0, puntos) / 100);
+  const resto = (Math.max(0, puntos) % 100) / 100;
+  const cdf: number[] = [];
+  for (let k = 0; k < 5; k++) {
+    cdf[k] = (1 - resto) * acumulada[k] ** tiradas + resto * acumulada[k] ** (tiradas + 1);
+  }
+  return cdf.map((v, k) => Math.max(0, v - (k > 0 ? cdf[k - 1] : 0)));
+}
+
+// ---------------------------------------------------------------------------
 // Precios
 // ---------------------------------------------------------------------------
 
@@ -528,15 +624,17 @@ function mediana(valores: number[]): number {
  * fuera lo que esté por debajo del 20% de la mediana (compra) o por encima
  * del triple de la mediana (venta).
  */
-function mejorPrecio(
+function candidatosPrecio(
   precios: PrecioCiudad[] | undefined,
   tipo: "compra" | "ventaOrden" | "ventaInstantanea",
   edadMaxHoras: number | null,
   ahora: Date,
-): Candidato | null {
-  if (!precios) return null;
+  calidad = 1,
+): Candidato[] {
+  if (!precios) return [];
   const candidatos: Candidato[] = [];
   for (const p of precios) {
+    if ((p.calidad ?? 1) !== calidad) continue;
     if (tipo === "compra" && !(CIUDADES_COMPRA as readonly string[]).includes(p.ciudad)) continue;
     // El Black Market no tiene órdenes de venta (solo compra el NPC):
     // fuera de la vía «orden» y único mercado de la vía «instantánea».
@@ -549,7 +647,6 @@ function mejorPrecio(
     if (edadMaxHoras != null && edadMaxHoras > 0 && (edad == null || edad > edadMaxHoras)) continue;
     candidatos.push({ ciudad: p.ciudad, precio, fecha, edad });
   }
-  if (candidatos.length === 0) return null;
   let filtrados = candidatos;
   if (candidatos.length >= 3) {
     const med = mediana(candidatos.map((c) => c.precio));
@@ -559,6 +656,18 @@ function mejorPrecio(
         : candidatos.filter((c) => c.precio <= 3 * med);
     if (filtrados.length === 0) filtrados = candidatos;
   }
+  return filtrados;
+}
+
+function mejorPrecio(
+  precios: PrecioCiudad[] | undefined,
+  tipo: "compra" | "ventaOrden" | "ventaInstantanea",
+  edadMaxHoras: number | null,
+  ahora: Date,
+  calidad = 1,
+): Candidato | null {
+  const filtrados = candidatosPrecio(precios, tipo, edadMaxHoras, ahora, calidad);
+  if (filtrados.length === 0) return null;
   return tipo === "compra"
     ? filtrados.reduce((a, b) => (b.precio < a.precio ? b : a))
     : filtrados.reduce((a, b) => (b.precio > a.precio ? b : a));
@@ -616,7 +725,22 @@ export function calcularCraft(
   // orden de compra más alta del NPC; ahí no hay órdenes de venta, por
   // eso antes quedaba fuera en modo orden). Con modoVenta «instantanea»
   // explícito solo se mira el Black Market.
+  //
+  // Con calidad esperada (equipo e interruptor activo), cada vía se
+  // valora por el precio esperado en ese mercado: Σ probabilidad de
+  // cada calidad × su precio ahí. La distribución depende de los
+  // puntos de calidad, que suben con foco (+50), así que el ingreso
+  // esperado con foco y sin foco se calculan por separado. Sin precio
+  // fresco de una calidad se usa el de la inferior (una pieza mejor
+  // siempre se puede vender al precio de la peor), nunca se inventa.
   const impuesto = perfil.premium ? 0.04 : 0.08;
+  const conCalidad = perfil.calidadEsperada && itemTieneCalidad(item);
+  const puntosCon = puntosCalidad(item, perfil.niveles, true);
+  const puntosSin = puntosCalidad(item, perfil.niveles, false);
+  const probsCon = probabilidadesCalidad(puntosCon.total);
+  const probsSin = probabilidadesCalidad(puntosSin.total);
+  const probsPrincipal = perfil.usarFoco ? probsCon : probsSin;
+  const factorNeto = (modo: ModoVenta) => 1 - impuesto - (modo === "orden" ? 0.025 : 0);
   const opcionDe = (c: Candidato | null, modo: ModoVenta): OpcionVenta | null =>
     c
       ? {
@@ -627,18 +751,90 @@ export function calcularCraft(
           edadHoras: c.edad,
           impuesto,
           setup: modo === "orden" ? 0.025 : 0,
-          ingresoNeto: c.precio * (1 - impuesto - (modo === "orden" ? 0.025 : 0)),
+          ingresoNeto: c.precio * factorNeto(modo),
           esBlackMarket: c.ciudad === "Black Market",
+          calidadEsperada: null,
         }
       : null;
-  const opcionCiudad =
-    modoVenta === "instantanea"
-      ? null
-      : opcionDe(mejorPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora), "orden");
-  const opcionBM = opcionDe(
-    mejorPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora),
-    "instantanea",
-  );
+  const opcionEsperada = (ciudad: string, modo: ModoVenta): OpcionVenta | null => {
+    const lista = precios.get(item.id) ?? [];
+    let precioPrevio = 0;
+    const calidades: CalidadVenta[] = [1, 2, 3, 4, 5].map((q) => {
+      const p = lista.find((x) => x.ciudad === ciudad && (x.calidad ?? 1) === q);
+      const precioBruto = p ? (modo === "orden" ? p.ventaMin : p.compraMax) : 0;
+      const fecha = p ? (modo === "orden" ? p.ventaFecha : p.compraFecha) : null;
+      const edad = edadHoras(fecha, ahora);
+      const fresco =
+        precioBruto > 0 && (edadMax == null || edadMax <= 0 || (edad != null && edad <= edadMax));
+      const precio = fresco ? Math.max(precioBruto, precioPrevio) : precioPrevio;
+      precioPrevio = precio;
+      return {
+        calidad: q,
+        nombre: NOMBRES_CALIDAD[q - 1],
+        probabilidad: probsPrincipal[q - 1],
+        probabilidadConFoco: probsCon[q - 1],
+        probabilidadSinFoco: probsSin[q - 1],
+        precio,
+        precioOriginal: fresco ? precioBruto : null,
+        fechaPrecio: fresco ? fecha : null,
+        edadHoras: fresco ? edad : null,
+        ingresoNeto: precio * factorNeto(modo),
+        estimado: !fresco || precio !== precioBruto,
+      };
+    });
+    if (calidades[0].precioOriginal == null) return null; // sin Normal fresco no hay vía
+    const esperado = (probs: number[]) =>
+      calidades.reduce((sum, c, i) => sum + probs[i] * c.precio, 0);
+    const precioEsperado = esperado(probsPrincipal);
+    return {
+      modo,
+      ciudad,
+      precio: precioEsperado,
+      fechaPrecio: calidades[0].fechaPrecio,
+      edadHoras: calidades[0].edadHoras,
+      impuesto,
+      setup: modo === "orden" ? 0.025 : 0,
+      ingresoNeto: precioEsperado * factorNeto(modo),
+      esBlackMarket: ciudad === "Black Market",
+      calidadEsperada: {
+        puntos: perfil.usarFoco ? puntosCon.total : puntosSin.total,
+        puntosConFoco: puntosCon.total,
+        puntosSinFoco: puntosSin.total,
+        ingresoNetoConFoco: esperado(probsCon) * factorNeto(modo),
+        ingresoNetoSinFoco: esperado(probsSin) * factorNeto(modo),
+        precioNormal: calidades[0].precio,
+        calidades,
+      },
+    };
+  };
+  let opcionCiudad: OpcionVenta | null;
+  let opcionBM: OpcionVenta | null;
+  if (conCalidad) {
+    // Ciudades elegibles: las que pasan el filtro anti-atípicos en
+    // calidad Normal; entre ellas gana el mayor precio esperado.
+    const ciudades =
+      modoVenta === "instantanea"
+        ? []
+        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora).map((c) => c.ciudad);
+    opcionCiudad =
+      ciudades
+        .map((ciudad) => opcionEsperada(ciudad, "orden"))
+        .filter((o): o is OpcionVenta => o !== null)
+        .sort((a, b) => b.ingresoNeto - a.ingresoNeto)[0] ?? null;
+    opcionBM =
+      candidatosPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora).length > 0
+        ? opcionEsperada("Black Market", "instantanea")
+        : null;
+  } else {
+    opcionCiudad =
+      modoVenta === "instantanea"
+        ? null
+        : opcionDe(mejorPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora), "orden");
+    opcionBM = opcionDe(
+      mejorPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora),
+      "instantanea",
+    );
+  }
   const opcionesVenta = [opcionCiudad, opcionBM].filter((o): o is OpcionVenta => o !== null);
   if (opcionesVenta.length === 0) {
     return { ok: false, motivo: `sin precio de venta (${modoVenta}) para ${item.id}` };
@@ -647,6 +843,19 @@ export function calcularCraft(
   const venta = opcionesVenta[0];
   const alternativa = opcionesVenta[1] ?? null;
   const ingresoNeto = venta.ingresoNeto;
+  // El foco también sube la calidad: el ingreso esperado de cada
+  // escenario es el de su mejor vía con su distribución.
+  const ingresoConFoco = conCalidad
+    ? Math.max(...opcionesVenta.map((o) => o.calidadEsperada!.ingresoNetoConFoco))
+    : ingresoNeto;
+  const ingresoSinFoco = conCalidad
+    ? Math.max(...opcionesVenta.map((o) => o.calidadEsperada!.ingresoNetoSinFoco))
+    : ingresoNeto;
+  if (conCalidad && venta.calidadEsperada?.calidades.some((c) => c.estimado && c.calidad > 1)) {
+    avisos.push(
+      "Calidad esperada estimada: alguna calidad no tiene precio fresco en el mercado de venta y se valora al precio de la calidad inferior.",
+    );
+  }
   if (venta.esBlackMarket) {
     avisos.push(
       "La mejor venta es en el Black Market: hay que transportar el objeto a Caerleon cruzando zonas rojas (riesgo full loot) para venderlo al instante.",
@@ -657,16 +866,16 @@ export function calcularCraft(
   const tarifaEstacion = item.itemValue * 0.1125 * (tarifa / 100);
   const plataReceta = item.plataReceta / Math.max(1, item.cantidadCraft);
 
-  const escenario = (retorno: number) => {
+  const escenario = (retorno: number, ingreso: number) => {
     const costeMateriales = materiales.reduce(
       (s, m) => s + (m.retornable ? m.costeBruto * (1 - retorno) : m.costeBruto),
       0,
     );
     const costeUnidad = costeMateriales + tarifaEstacion + plataReceta;
-    return { costeMateriales, costeUnidad, beneficio: ingresoNeto - costeUnidad };
+    return { costeMateriales, costeUnidad, beneficio: ingreso - costeUnidad };
   };
-  const conFoco = escenario(bonusCon.retorno);
-  const sinFoco = escenario(bonusSin.retorno);
+  const conFoco = escenario(bonusCon.retorno, ingresoConFoco);
+  const sinFoco = escenario(bonusSin.retorno, ingresoSinFoco);
   const escPrincipal = perfil.usarFoco ? conFoco : sinFoco;
 
   const { fce } = fceParaItem(item, perfil.niveles);
@@ -810,13 +1019,16 @@ export function parsearBonoDiarioHtml(html: string, servidor: string): BonoDiari
  * Si el precio de una vía supera 2,5× el precio medio al que el objeto
  * se ha vendido de verdad en los últimos 7 días (historial AODP, todas
  * las calidades y mercados, BM incluido), esa vía se recalcula con el
- * precio medio. Tras capar, si la vía alternativa pasa a dar más ingreso
- * neto, se cambia a ella.
+ * precio medio. Con calidad esperada el capado es por calidad, contra
+ * el precio medio de esa calidad (o el general si esa calidad no tiene
+ * ventas registradas), y el precio esperado se recalcula. Tras capar,
+ * si la vía alternativa pasa a dar más ingreso neto, se cambia a ella.
  */
 export function ajustarVentaAHistorico(
   resultado: ResultadoCraft,
   precioMedioHistorico: number | null,
   perfil: Perfil,
+  precioMedioPorCalidad?: (number | null)[] | null,
 ): ResultadoCraft {
   if (!precioMedioHistorico || precioMedioHistorico <= 0) {
     // Sin ventas registradas en 7 días en ningún mercado ni calidad no
@@ -836,17 +1048,62 @@ export function ajustarVentaAHistorico(
       ],
     };
   }
-  const capar = (opcion: OpcionVenta): { opcion: OpcionVenta; capada: boolean } =>
-    opcion.precio > 2.5 * precioMedioHistorico
+  const capar = (opcion: OpcionVenta): { opcion: OpcionVenta; capada: boolean } => {
+    const factor = 1 - opcion.impuesto - opcion.setup;
+    if (opcion.calidadEsperada) {
+      let capada = false;
+      let precioPrevio = 0;
+      const calidades = opcion.calidadEsperada.calidades.map((c) => {
+        const referencia = precioMedioPorCalidad?.[c.calidad - 1] ?? precioMedioHistorico;
+        let precio = c.precio;
+        let ajustado = false;
+        // Solo capa si el precio propio de la calidad es el disparado;
+        // si el usado viene de la calidad inferior (sin precio propio
+        // o más barato), no hay troll que capar en esta calidad.
+        if ((c.precioOriginal ?? precio) > 2.5 * referencia && precio > 2.5 * referencia) {
+          precio = Math.max(referencia, precioPrevio);
+          ajustado = true;
+          capada = true;
+        }
+        precioPrevio = Math.max(precioPrevio, precio);
+        return {
+          ...c,
+          precio,
+          ingresoNeto: precio * factor,
+          precioAjustado: ajustado || undefined,
+          precioReferenciaHistorica: referencia,
+        };
+      });
+      const esperado = (clave: "probabilidad" | "probabilidadConFoco" | "probabilidadSinFoco") =>
+        calidades.reduce((sum, c) => sum + c[clave] * c.precio, 0);
+      const precioEsperado = esperado("probabilidad");
+      return {
+        opcion: {
+          ...opcion,
+          precio: precioEsperado,
+          ingresoNeto: precioEsperado * factor,
+          calidadEsperada: {
+            ...opcion.calidadEsperada,
+            ingresoNetoConFoco: esperado("probabilidadConFoco") * factor,
+            ingresoNetoSinFoco: esperado("probabilidadSinFoco") * factor,
+            precioNormal: calidades[0].precio,
+            calidades,
+          },
+        },
+        capada,
+      };
+    }
+    return opcion.precio > 2.5 * precioMedioHistorico
       ? {
           opcion: {
             ...opcion,
             precio: precioMedioHistorico,
-            ingresoNeto: precioMedioHistorico * (1 - opcion.impuesto - opcion.setup),
+            ingresoNeto: precioMedioHistorico * factor,
           },
           capada: true,
         }
       : { opcion, capada: false };
+  };
   const principal = capar(resultado.venta);
   const alternativa = resultado.venta.alternativa ? capar(resultado.venta.alternativa) : null;
   let elegida = principal.opcion;
@@ -870,7 +1127,29 @@ export function ajustarVentaAHistorico(
       "Precio de venta muy por encima del precio medio real de los últimos 7 días: ingreso calculado con ese precio medio.",
     );
   }
-  const delta = elegida.ingresoNeto - resultado.venta.ingresoNeto;
+  // Deltas por escenario: con calidad esperada, capar afecta distinto
+  // con foco que sin él (la distribución cambia), y la mejor vía de
+  // cada escenario puede ser otra.
+  const mejorIngreso = (
+    opciones: (OpcionVenta | null)[],
+    clave: "ingresoNeto" | "ingresoNetoConFoco" | "ingresoNetoSinFoco",
+  ) =>
+    Math.max(
+      ...opciones
+        .filter((o): o is OpcionVenta => o !== null)
+        .map((o) =>
+          clave === "ingresoNeto" ? o.ingresoNeto : (o.calidadEsperada?.[clave] ?? o.ingresoNeto),
+        ),
+    );
+  const antes = [resultado.venta, resultado.venta.alternativa];
+  const despues = [elegida, otra];
+  const delta = mejorIngreso(despues, "ingresoNeto") - mejorIngreso(antes, "ingresoNeto");
+  const deltaCon =
+    mejorIngreso(despues, "ingresoNetoConFoco") - mejorIngreso(antes, "ingresoNetoConFoco");
+  const deltaSin =
+    mejorIngreso(despues, "ingresoNetoSinFoco") - mejorIngreso(antes, "ingresoNetoSinFoco");
+  const beneficioConFoco = resultado.beneficioConFoco + deltaCon;
+  const beneficioSinFoco = resultado.beneficioSinFoco + deltaSin;
   const ajustado: ResultadoCraft = {
     ...resultado,
     venta: {
@@ -880,8 +1159,10 @@ export function ajustarVentaAHistorico(
       precioAjustado: elegidaCapada || undefined,
     },
     beneficioUnidad: resultado.beneficioUnidad + delta,
-    beneficioConFoco: resultado.beneficioConFoco + delta,
-    beneficioSinFoco: resultado.beneficioSinFoco + delta,
+    beneficioConFoco,
+    beneficioSinFoco,
+    plataPorFoco:
+      resultado.focoReal > 0 ? (beneficioConFoco - beneficioSinFoco) / resultado.focoReal : null,
     roi:
       resultado.costeUnidad > 0
         ? (resultado.beneficioUnidad + delta) / resultado.costeUnidad

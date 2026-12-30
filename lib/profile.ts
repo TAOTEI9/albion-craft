@@ -15,6 +15,9 @@ export type Perfil = {
   tarifaHO: number;
   /** Edad máxima de precios en horas; 0 = sin filtro. Defecto 24. */
   edadMaxHoras: number;
+  /** Valorar el equipo por la calidad esperada al craftear (defecto sí);
+   *  en falso, cálculo conservador a calidad Normal. */
+  calidadEsperada: boolean;
   niveles: NivelRama[];
 };
 
@@ -32,6 +35,7 @@ export const PERFIL_POR_DEFECTO: Perfil = {
   poderHO: 1,
   tarifaHO: 500,
   edadMaxHoras: 24,
+  calidadEsperada: true,
   niveles: [],
 };
 
@@ -57,6 +61,7 @@ export function normalizarPerfil(input: unknown): Perfil {
     poderHO: num(p.poderHO, 1, 1, 9),
     tarifaHO: num(p.tarifaHO, 500, 0, 100000),
     edadMaxHoras: num(p.edadMaxHoras, 24, 0, 24 * 30),
+    calidadEsperada: p.calidadEsperada !== false,
     niveles: Array.isArray(p.niveles)
       ? p.niveles.slice(0, 60).map((n) => ({
           rama: String((n as NivelRama)?.rama ?? "").slice(0, 60),

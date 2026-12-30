@@ -50,6 +50,10 @@ type Resultado = {
   venta: {
     ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number;
     ingresoNeto: number; modo?: string; esBlackMarket?: boolean;
+    calidadEsperada?: {
+      puntos: number; precioNormal: number;
+      calidades: { calidad: number; nombre: string; probabilidad: number; precio: number; precioOriginal: number | null; edadHoras: number | null; ingresoNeto: number; estimado: boolean; precioAjustado?: boolean }[];
+    } | null;
     alternativa?: { ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number; ingresoNeto: number; modo?: string; esBlackMarket?: boolean } | null;
   };
   beneficioUnidad: number; roi: number; focoReal: number; focoBaseUnidad?: number; fce?: number; plataPorFoco: number | null;
@@ -139,7 +143,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const textoLista = () => {
     const lineasTxt: string[] = [
       `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
-      `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · vender en ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}`,
+      `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · vender en ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (precio esperado según calidad al craftear, estimación)" : ""}`,
       "",
       "Lista de compra (neta, contando retorno esperado):",
     ];
@@ -204,7 +208,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             {plan.porCrafteo > 1 && <>{fmt(plan.crafteos)} crafteos de {plan.porCrafteo} = </>}
             <strong>{fmt(plan.unidades)} ud</strong> en {r.ciudadCrafteo} (retorno {(r.retorno * 100).toFixed(1)}%
             {r.bonus.diario > 0 && <>, incluye bono diario +{r.bonus.diario}%</>}) ·
-            vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}),
+            vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>} ({edadTxt(r.venta.edadHoras)}),
             neto {fmt(r.venta.ingresoNeto)}/ud tras impuesto {(r.venta.impuesto ?? 0) * 100}%
             {r.venta.setup ? ` + orden ${((r.venta.setup ?? 0) * 100).toFixed(1)}%` : ""}.
           </p>
@@ -273,9 +277,20 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
     <div className="muted">
       Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
       Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
-      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
+      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
       {r.venta.impuesto !== undefined && <> tras impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
       {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día entre todos los mercados</>} · media 7 días, todas las calidades</>}<br />
+      {r.venta.calidadEsperada && (
+        <>Calidad esperada al craftear (estimación, {fmt(r.venta.calidadEsperada.puntos)} puntos de calidad): precio esperado {fmt(r.venta.precio)} frente a {fmt(r.venta.calidadEsperada.precioNormal)} en Normal.{" "}
+          {r.venta.calidadEsperada.calidades.map((c) => (
+            <span className="material" key={c.calidad}>
+              {c.nombre} {(c.probabilidad * 100).toFixed(c.probabilidad < 0.01 ? 2 : 1)}% a {fmt(c.precio)}
+              {c.precioOriginal !== null ? <> ({edadTxt(c.edadHoras)})</> : <> (sin precio fresco: valorado como la calidad inferior)</>}
+              {c.precioAjustado && <> · precio capado al medio real</>}
+            </span>
+          ))}
+          <br /></>
+      )}
       {r.venta.alternativa && (
         <>Comparativa de venta: <strong>{etiquetaVenta(r.venta)}</strong> neto {fmt(r.venta.ingresoNeto)}/ud
         {" "}frente a {etiquetaVenta(r.venta.alternativa)} a {fmt(r.venta.alternativa.precio)} ({edadTxt(r.venta.alternativa.edadHoras)}),
@@ -297,7 +312,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
         </>
       )}
       {perfil.usarFoco && <>Foco/ud <strong>{fmt(r.focoReal)}</strong>{r.focoBaseUnidad !== undefined && r.focoBaseUnidad > r.focoReal + 0.5 && <> (base {fmt(r.focoBaseUnidad)}, tu maestría/especialización lo baja)</>}{r.plataPorFoco !== null && <> · <strong>{r.plataPorFoco.toFixed(1)} plata por foco</strong></>}{r.focoReal > 0 && <> · con tu foco ({fmt(perfil.focoDisponible)}) crafteas {fmt(Math.floor(perfil.focoDisponible / r.focoReal))} ud</>}<br />
-      <span>La especialización no sube el beneficio por unidad ni el retorno: baja el foco que gastas, así que crafteas más unidades con el mismo foco.</span><br /></>}
+      <span>La especialización baja el foco que gastas y, con la calidad esperada activada, sube la probabilidad de calidades mejores y el precio esperado; el retorno no cambia.</span><br /></>}
       Materiales: {r.materiales.map((m) => (
         <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {nombreMaterial(m.id, m.nombreEs)} en {m.ciudadCompra}
           {m.precioUnitario !== undefined && <> a {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}) · neto {fmt(m.costeNeto)}{m.retornable === false ? " · sin retorno" : ""}</span>
@@ -461,6 +476,7 @@ export default function Home() {
         <span className="chip">{perfil.usarFoco ? `Con foco (${fmt(perfil.focoDisponible)})` : "Sin foco"}</span>
         <span className="chip">{perfil.lugarCrafteo === "ho" ? `HO: ${perfil.mapaHO || "sin mapa"}` : perfil.lugarCrafteo === "ciudad-normal" ? perfil.ciudadNormal : "Ciudad con bono"}</span>
         <span className="chip">Capital {fmt(perfil.capital)}</span>
+        <span className="chip">{perfil.calidadEsperada ? "Calidad esperada" : "Solo calidad Normal"}</span>
       </div>
       {aviso && <div className="aviso">{aviso}</div>}
 
@@ -468,7 +484,7 @@ export default function Home() {
         <section>
           <h2>Qué craftear</h2>
           <p className="muted">{info}</p>
-          <p className="muted">Beneficio neto con materiales, retorno, bono de ciudad/HO, foco, tarifa de estación e impuestos, comparando orden de venta en ciudades frente a venta instantánea en el Black Market y quedándose con la mejor. No descuenta transporte entre ciudades ni el riesgo full loot de llevarlo a Caerleon para el Black Market. Cada precio lleva su antigüedad: Albion no tiene API oficial en tiempo real.</p>
+          <p className="muted">Beneficio neto con materiales, retorno, bono de ciudad/HO, foco, tarifa de estación e impuestos, comparando orden de venta en ciudades frente a venta instantánea en el Black Market y quedándose con la mejor. El equipo se valora por la calidad esperada al craftear según tu maestría/especialización (estimación; se puede apagar en «Mi perfil» para calcular solo a calidad Normal). No descuenta transporte entre ciudades ni el riesgo full loot de llevarlo a Caerleon para el Black Market. Cada precio lleva su antigüedad: Albion no tiene API oficial en tiempo real.</p>
 
           <div className="card buscador">
             <label htmlFor="buscador-item">Buscar un objeto concreto (todos los crafteables, T4–T8)</label>
@@ -771,6 +787,8 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
         <option value={0}>Sin filtro (precios de cualquier edad)</option>
       </select>
       <p className="muted">Por defecto solo entran precios de menos de 24 h, para que un precio viejo no encabece el top. Si un mercado lleva días sin datos, amplíalo aquí.</p>
+      <label><input type="checkbox" checked={perfil.calidadEsperada} onChange={(e) => set({ calidadEsperada: e.target.checked })} /> Valorar el equipo por la calidad esperada al craftear</label>
+      <p className="muted">Al craftear equipo sale Normal, Bueno, Sobresaliente, Excelente u Obra maestra según tu maestría, especialización y foco; cada calidad se vende a su precio. Activado, el beneficio usa el precio esperado (estimación: en un lote pequeño manda la suerte). Desactivado, cálculo conservador como si todo saliera Normal. Comida, pociones y refinados no tienen calidades.</p>
       <label>Dónde crafteas</label>
       <select value={perfil.lugarCrafteo} onChange={(e) => set({ lugarCrafteo: e.target.value as Perfil["lugarCrafteo"] })}>
         <option value="ciudad-bono">Ciudad con bono (recomendado)</option>
@@ -793,7 +811,7 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
       </>)}
 
       <h2>Maestría y especialización</h2>
-      <p className="muted">Elige rama, maestría y especialización de las listas, sin teclear nombres. Ojo: <strong>no suben el beneficio por unidad ni el retorno</strong>; bajan el foco que gastas por unidad (maestría +30 de eficiencia por nivel, especialización propia +280), así que con el mismo foco crafteas más unidades y suben la plata por foco y el potencial diario. Al aplicar, míralo en «foco/ud» y «plata/foco» de cada objeto.</p>
+      <p className="muted">Elige rama, maestría y especialización de las listas, sin teclear nombres. Bajan el foco que gastas por unidad (maestría +30 de eficiencia por nivel, especialización propia +280) y suben los puntos de calidad, así que con la calidad esperada activada también sube el precio esperado del equipo. El retorno no cambia. Al aplicar, míralo en «foco/ud», «plata/foco» y el desglose de calidades de cada objeto.</p>
       {perfil.niveles.map((n, i) => {
         const ramaInfo = ramas.find((r) => r.codigo === n.rama);
         const cambiar = (cambios: Partial<typeof n>) => {
