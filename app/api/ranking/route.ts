@@ -10,7 +10,7 @@ import {
   type ModoVenta,
   type ResultadoCraft,
 } from "@/lib/crafting";
-import { HOSTS, obtenerBonoDiario, obtenerHistorial, obtenerPrecios } from "@/lib/mercado";
+import { HOSTS, mercadosVentaParaCliente, obtenerBonoDiario, obtenerHistorial, obtenerPrecios } from "@/lib/mercado";
 import { normalizarPerfil } from "@/lib/profile";
 
 // Ranking de crafteo/refinado con precios reales de Albion Online Data
@@ -279,6 +279,7 @@ export async function POST(req: Request) {
     // inflar la respuesta con los cientos de candidatos del pool.
     resultados: conVolumen.slice(0, filtros.limite).map((r) => ({
       ...r,
+      mercadosVenta: mercadosVentaParaCliente(r),
       volumenPorMercado: historial.get(r.id)?.volumenPorMercado ?? null,
       volumenTotalMercados: historial.get(r.id)?.volumenTotalMercados ?? null,
     })),

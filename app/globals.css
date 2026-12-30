@@ -183,3 +183,12 @@ label.compra input[type="checkbox"] { margin-top: 4px; width: 18px; height: 18px
   display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px;
   padding-top: 12px; border-top: 1px solid var(--line-soft); font-size: .95rem;
 }
+/* Reparto de venta entre mercados: una fila por mercado, cantidad a la derecha */
+.reparto-fila {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 7px 0; border-bottom: 1px solid var(--line-soft); line-height: 1.45;
+}
+.reparto-fila:last-of-type { border-bottom: 0; }
+.reparto-info { min-width: 0; }
+input.reparto-cantidad { flex: none; width: 104px; padding: 8px 10px; text-align: right; }
+input.reparto-cantidad:disabled { opacity: .45; }

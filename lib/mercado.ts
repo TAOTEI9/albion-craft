@@ -123,6 +123,28 @@ export async function obtenerBonoDiario(
 // Precios y volumen AODP
 // ---------------------------------------------------------------------------
 
+/**
+ * Vías de venta para el cliente (reparto entre mercados del plan): sin
+ * el desglose por calidad de cada mercado, que multiplicaría el tamaño
+ * de la respuesta del ranking; el precio ya es el esperado si aplica.
+ */
+export function mercadosVentaParaCliente(resultado: ResultadoCraft) {
+  return resultado.mercadosVenta.map((o) => ({
+    modo: o.modo,
+    ciudad: o.ciudad,
+    precio: o.precio,
+    precioOriginal: o.precioOriginal,
+    precioAjustado: o.precioAjustado,
+    precioMercadoFino: o.precioMercadoFino,
+    edadHoras: o.edadHoras,
+    impuesto: o.impuesto,
+    setup: o.setup,
+    ingresoNeto: o.ingresoNeto,
+    esBlackMarket: o.esBlackMarket,
+    conCalidadEsperada: Boolean(o.calidadEsperada),
+  }));
+}
+
 type PrecioAodp = {
   item_id: string;
   city: string;

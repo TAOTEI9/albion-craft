@@ -204,6 +204,11 @@ export type ResultadoCraft = {
     avisoMercadoFino?: boolean; // alguna vía comparada superó 1,5× su media local (aviso en fila)
     precioSinValidar?: boolean; // sin ventas registradas 7d: precio no contrastado
   };
+  // Todas las vías de venta con precio fresco (orden en cada ciudad +
+  // instantánea en Black Market), ordenadas por ingreso neto: el plan de
+  // crafteo las usa para repartir la venta entre mercados. Los mercados
+  // sin precio fresco no aparecen; la interfaz los muestra sin precio.
+  mercadosVenta: OpcionVenta[];
   beneficioUnidad: number; // escenario principal (según perfil.usarFoco)
   beneficioConFoco: number;
   beneficioSinFoco: number;
@@ -892,10 +897,10 @@ export function calcularCraft(
       },
     };
   };
-  // Se guardan las dos mejores ciudades además del Black Market: tras
-  // contrastar con el historial, la ganadora puede quedar capada por
-  // debajo de la segunda ciudad y hay que poder cambiar a ella (la
-  // alternativa que se muestra es la segunda mejor vía en conjunto).
+  // Se guardan todas las ciudades con precio además del Black Market:
+  // tras contrastar con el historial, la ganadora puede quedar capada
+  // por debajo de otra y hay que poder cambiar a ella, y el plan de
+  // crafteo necesita cada mercado para repartir la venta entre ellos.
   let opcionesCiudad: OpcionVenta[] = [];
   let opcionBM: OpcionVenta | null;
   if (conCalidad) {
@@ -908,8 +913,7 @@ export function calcularCraft(
     opcionesCiudad = ciudades
       .map((ciudad) => opcionEsperada(ciudad, "orden"))
       .filter((o): o is OpcionVenta => o !== null)
-      .sort((a, b) => b.ingresoNeto - a.ingresoNeto)
-      .slice(0, 2);
+      .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
     opcionBM =
       candidatosPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora).length > 0
         ? opcionEsperada("Black Market", "instantanea")
@@ -920,7 +924,6 @@ export function calcularCraft(
         ? []
         : candidatosPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora)
             .sort((a, b) => b.precio - a.precio)
-            .slice(0, 2)
             .map((c) => opcionDe(c, "orden"))
             .filter((o): o is OpcionVenta => o !== null);
     opcionBM = opcionDe(
@@ -1008,6 +1011,7 @@ export function calcularCraft(
     plataReceta,
     costeUnidad: escPrincipal.costeUnidad,
     venta: { ...venta, alternativa },
+    mercadosVenta: opcionesVenta,
     beneficioUnidad: escPrincipal.beneficio,
     beneficioConFoco: conFoco.beneficio,
     beneficioSinFoco: sinFoco.beneficio,
@@ -1276,24 +1280,26 @@ export function ajustarVentaAHistorico(
       capada: false,
     };
   };
-  const principal = capar(resultado.venta);
-  const alternativa = resultado.venta.alternativa ? capar(resultado.venta.alternativa) : null;
-  let elegida = principal.opcion;
-  let otra = alternativa?.opcion ?? null;
-  let elegidaCapada = principal.capada;
+  // Se capa cada mercado, no solo las dos mejores vías: el reparto de
+  // venta del plan usa los precios de todos y deben ir igual de
+  // validados contra su media local.
+  const capadas = resultado.mercadosVenta
+    .map((o) => capar(o))
+    .sort((a, b) => b.opcion.ingresoNeto - a.opcion.ingresoNeto);
+  const elegida = capadas[0].opcion;
+  const otra = capadas[1]?.opcion ?? null;
+  const elegidaCapada = capadas[0].capada;
   const avisos = [...resultado.avisos];
   const nombreVia = (o: OpcionVenta) =>
     o.esBlackMarket ? "Black Market (venta instantánea)" : o.ciudad;
   const avisoCapada = (o: OpcionVenta) =>
     `Precio muy por encima de la media, mercado fino: la orden en ${nombreVia(o)}${o.precioOriginal ? ` (${Math.round(o.precioOriginal).toLocaleString("es-ES")})` : ""} supera 1,5× el precio medio real de los últimos 7 días en ese mercado${o.calidadEsperada ? " en alguna calidad" : ""}, así que el ingreso se calcula con el precio capado a 1,5× la media${o.calidadEsperada ? " por calidad" : ""} (${Math.round(o.precio).toLocaleString("es-ES")}${o.calidadEsperada ? " esperado" : ""}) para que el beneficio no se infle con una orden que puede desaparecer.`;
-  if (otra && otra.ingresoNeto > elegida.ingresoNeto) {
-    // Al capar la vía ganadora (o restaurar la alternativa), la otra
-    // pasa a ser la mejor: se cambia, manteniendo la ciudad solo si
-    // tras capar sigue ganando.
-    const perdedoraCapada = principal.capada;
-    [elegida, otra] = [otra, elegida];
-    elegidaCapada = alternativa?.capada ?? false;
-    if (perdedoraCapada) avisos.push(avisoCapada(otra));
+  if (elegida.ciudad !== resultado.venta.ciudad) {
+    // Al capar la vía ganadora (o restaurar otra), otra pasa a ser la
+    // mejor: se cambia, manteniendo la ciudad solo si tras capar
+    // sigue ganando.
+    const perdedora = capadas.find((c) => c.opcion.ciudad === resultado.venta.ciudad);
+    if (perdedora?.capada) avisos.push(avisoCapada(perdedora.opcion));
     avisos.push(
       `Tras contrastar los precios con el historial, la mejor venta es en ${nombreVia(elegida)}.`,
     );
@@ -1303,7 +1309,7 @@ export function ajustarVentaAHistorico(
         "La mejor venta es en el Black Market: hay que transportar el objeto a Caerleon cruzando zonas rojas (riesgo full loot) para venderlo al instante.",
       );
     }
-  } else if (principal.capada) {
+  } else if (elegidaCapada) {
     avisos.push(avisoCapada(elegida));
   }
   // Deltas por escenario: con calidad esperada, capar afecta distinto
@@ -1320,8 +1326,8 @@ export function ajustarVentaAHistorico(
           clave === "ingresoNeto" ? o.ingresoNeto : (o.calidadEsperada?.[clave] ?? o.ingresoNeto),
         ),
     );
-  const antes = [resultado.venta, resultado.venta.alternativa];
-  const despues = [elegida, otra];
+  const antes = resultado.mercadosVenta;
+  const despues = capadas.map((c) => c.opcion);
   const delta = mejorIngreso(despues, "ingresoNeto") - mejorIngreso(antes, "ingresoNeto");
   const deltaCon =
     mejorIngreso(despues, "ingresoNetoConFoco") - mejorIngreso(antes, "ingresoNetoConFoco");
@@ -1338,6 +1344,7 @@ export function ajustarVentaAHistorico(
       precioAjustado: elegidaCapada || undefined,
       avisoMercadoFino: elegida.precioMercadoFino || otra?.precioMercadoFino || undefined,
     },
+    mercadosVenta: despues,
     beneficioUnidad: resultado.beneficioUnidad + delta,
     beneficioConFoco,
     beneficioSinFoco,

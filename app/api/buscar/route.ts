@@ -11,7 +11,7 @@ import {
   ITEM_POR_ID,
   type ItemCraft,
 } from "@/lib/crafting";
-import { HOSTS, obtenerBonoDiario, obtenerHistorial, obtenerPrecios } from "@/lib/mercado";
+import { HOSTS, mercadosVentaParaCliente, obtenerBonoDiario, obtenerHistorial, obtenerPrecios } from "@/lib/mercado";
 import { normalizarPerfil } from "@/lib/profile";
 
 // Buscador de objetos: todos los crafteables de la base de datos (T4–T8 y
@@ -248,6 +248,7 @@ export async function POST(req: Request) {
     avisos,
     resultado: {
       ...conVolumen,
+      mercadosVenta: mercadosVentaParaCliente(conVolumen),
       materiales: conVolumen.materiales.map((m) => ({
         ...m,
         nombreEs: ITEM_POR_ID.get(m.id)?.nombreEs ?? null,

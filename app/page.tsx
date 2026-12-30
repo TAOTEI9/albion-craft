@@ -77,6 +77,11 @@ type Resultado = {
   beneficioUnidad: number; roi: number; focoReal: number; focoBaseUnidad?: number; fce?: number; plataPorFoco: number | null;
   volumenDiario: number | null; unidadesPotenciales: number; potencialDiario: number; factorLimitante: string;
   volumenPorMercado?: { ciudad: string; volumenDiario: number }[] | null;
+  mercadosVenta?: {
+    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean;
+    precioMercadoFino?: boolean; edadHoras: number | null; impuesto?: number; setup?: number;
+    ingresoNeto: number; modo?: string; esBlackMarket?: boolean; conCalidadEsperada?: boolean;
+  }[];
   volumenTotalMercados?: number | null;
   avisos: string[];
 };
@@ -135,6 +140,10 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const [cantidad, setCantidad] = useState(100);
   const [marcadas, setMarcadas] = useState<Record<string, boolean>>({});
   const [copiado, setCopiado] = useState("");
+  // Reparto de venta entre mercados (solo sesión): null = todo en la
+  // mejor opción actual; al teclear cantidades pasa a manual.
+  const [repartoManual, setRepartoManual] = useState<Record<string, number> | null>(null);
+  useEffect(() => { setRepartoManual(null); }, [r.id]);
 
   // Modo «con mi capital y foco»: máximo viable y qué limita.
   const limites: { factor: string; unidades: number }[] = [];
@@ -157,6 +166,62 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const plan = calcularPlan(r, modo === "auto" ? unidadesAuto : Math.max(0, Math.floor(cantidad) || 0));
   const lineasPrecioViejo = plan.lineas.filter((l) => esPrecioViejo(l.edadHoras));
 
+  // --- Reparto de venta entre mercados -------------------------------------
+  // Todas las ciudades + Black Market con su precio (orden en ciudades,
+  // instantáneo en BM, ya capado contra su media local), volumen/día y
+  // campo de cantidad. Por defecto todo en la mejor opción; el usuario
+  // reparte como quiera y el cálculo usa ese reparto.
+  const MERCADOS_REPARTO = ["Bridgewatch", "Fort Sterling", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien", "Black Market"];
+  const cantidadReparto = (ciudad: string) =>
+    repartoManual ? (repartoManual[ciudad] ?? 0) : ciudad === r.venta.ciudad ? plan.unidades : 0;
+  const filasReparto = MERCADOS_REPARTO.map((ciudad) => {
+    const opcion = r.mercadosVenta?.find((m) => m.ciudad === ciudad)
+      ?? (ciudad === r.venta.ciudad
+        ? { ...r.venta, conCalidadEsperada: Boolean(r.venta.calidadEsperada) }
+        : null);
+    const volumen = r.volumenPorMercado?.find((m) => m.ciudad === ciudad)?.volumenDiario
+      ?? (ciudad === r.venta.ciudad ? r.volumenDiario : null);
+    const cantidad = cantidadReparto(ciudad);
+    return {
+      ciudad, opcion, volumen, cantidad,
+      ingresos: opcion ? opcion.ingresoNeto * cantidad : 0,
+      dias: cantidad > 0 && volumen !== null && volumen > 0 ? cantidad / volumen : null,
+    };
+  });
+  const sumaReparto = filasReparto.reduce((sum, f) => sum + f.cantidad, 0);
+  const ingresosReparto = filasReparto.reduce((sum, f) => sum + f.ingresos, 0);
+  const beneficioReparto = ingresosReparto - plan.inversion;
+  const diasReparto = filasReparto.reduce<number | null>(
+    (max, f) => (f.dias !== null ? Math.max(max ?? 0, f.dias) : max), null);
+  const sinVolumenReparto = filasReparto.filter((f) => f.cantidad > 0 && (f.volumen === null || f.volumen === 0));
+  const ponerCantidadReparto = (ciudad: string, valor: number) => {
+    const base: Record<string, number> = {};
+    for (const f of filasReparto) base[f.ciudad] = f.cantidad;
+    base[ciudad] = Math.max(0, Math.floor(valor) || 0);
+    setRepartoManual(base);
+  };
+  // Reparte las unidades del plan en proporción al volumen de cada
+  // mercado con precio (redondeo por resto mayor para que sume exacto).
+  const repartirProporcional = (pesos: { ciudad: string; peso: number }[]) => {
+    const totalPeso = pesos.reduce((sum, p) => sum + p.peso, 0);
+    if (totalPeso <= 0 || plan.unidades <= 0) { setRepartoManual(null); return; }
+    const exactas = pesos.map((p) => ({ ciudad: p.ciudad, exacta: (plan.unidades * p.peso) / totalPeso }));
+    const reparto: Record<string, number> = {};
+    let asignadas = 0;
+    for (const e of exactas) { reparto[e.ciudad] = Math.floor(e.exacta); asignadas += reparto[e.ciudad]; }
+    exactas.sort((a, b) => (b.exacta % 1) - (a.exacta % 1));
+    for (let i = 0; asignadas < plan.unidades && exactas.length > 0; i = (i + 1) % exactas.length) {
+      reparto[exactas[i].ciudad]++; asignadas++;
+    }
+    setRepartoManual(reparto);
+  };
+  const repartirSegunVolumen = () =>
+    repartirProporcional(filasReparto
+      .filter((f) => f.opcion && f.volumen !== null && f.volumen > 0)
+      .map((f) => ({ ciudad: f.ciudad, peso: f.volumen as number })));
+  const ajustarRepartoAlTotal = () =>
+    repartirProporcional(filasReparto.filter((f) => f.cantidad > 0).map((f) => ({ ciudad: f.ciudad, peso: f.cantidad })));
+
   const porCiudad = new Map<string, LineaCompra[]>();
   for (const l of plan.lineas) {
     if (!porCiudad.has(l.ciudad)) porCiudad.set(l.ciudad, []);
@@ -166,7 +231,10 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const textoLista = () => {
     const lineasTxt: string[] = [
       `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
-      `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · vender en ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (precio esperado según calidad al craftear, estimación)" : ""}`,
+      `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (precio esperado según calidad al craftear, estimación)" : ""}`,
+      `Reparto de venta (${fmt(sumaReparto)} de ${fmt(plan.unidades)} ud):`,
+      ...filasReparto.filter((f) => f.cantidad > 0).map((f) =>
+        `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"} (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""}) = ${fmt(f.ingresos)} netos${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
       "",
       `Lista de compra: cantidades A COMPRAR ya descontando el retorno esperado del ${(r.retorno * 100).toFixed(1)}% en ${r.ciudadCrafteo}${r.esEspecialidad ? " (especialidad)" : ""}${perfil.usarFoco ? " con foco" : " sin foco"}${r.bonus.diario > 0 ? ` y bono diario +${r.bonus.diario}%` : ""}:`,
     ];
@@ -183,9 +251,9 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       "",
       `Compra total: ${fmt(plan.costeCompra)} · tarifa estación: ${fmt(plan.tarifaTotal)}${plan.recetaTotal > 0 ? ` · plata de receta: ${fmt(plan.recetaTotal)}` : ""} · inversión: ${fmt(plan.inversion)}`,
       perfil.usarFoco ? `Foco total: ${fmt(plan.focoTotal)}` : "Sin foco",
-      `Ingresos tras impuestos: ${fmt(plan.ingresos)} · beneficio: ${fmt(plan.beneficio)} (${fmt(plan.beneficioUnidad)}/ud, ROI ${(plan.roi * 100).toFixed(0)}%)`,
+      `Ingresos tras impuestos (reparto): ${fmt(ingresosReparto)} · beneficio: ${fmt(beneficioReparto)} (${fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud crafteada, ROI ${(plan.inversion > 0 ? (beneficioReparto / plan.inversion) * 100 : 0).toFixed(0)}%)`,
       "El retorno es probabilístico: compra neta esperada reutilizando lo devuelto; artefactos sin retorno.",
-      ...(r.venta.esBlackMarket
+      ...(cantidadReparto("Black Market") > 0
         ? ["Ojo: vender en Black Market exige transportar a Caerleon por zonas rojas (riesgo full loot)."]
         : []),
     );
@@ -240,6 +308,52 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             neto {fmt(r.venta.ingresoNeto)}/ud tras impuesto {(r.venta.impuesto ?? 0) * 100}%
             {r.venta.setup ? ` + orden ${((r.venta.setup ?? 0) * 100).toFixed(1)}%` : ""}.
           </p>
+          <h3>Reparto de venta</h3>
+          <p className="muted">Pon cuántas quieres vender en cada mercado y el cálculo usa ese reparto. Precio de orden en ciudades y venta instantánea en Black Market, ya capado contra la media local si es mercado fino. Por defecto, todo en la mejor opción ({etiquetaVenta(r.venta)}).</p>
+          <div className="plan-modos">
+            <button className="secundario" onClick={() => setRepartoManual(null)}>Todo en la mejor opción</button>
+            <button className="secundario" onClick={repartirSegunVolumen}>Repartir según volumen</button>
+            {sumaReparto !== plan.unidades && sumaReparto > 0 && (
+              <button className="secundario" onClick={ajustarRepartoAlTotal}>Ajustar al total ({fmt(plan.unidades)} ud)</button>
+            )}
+          </div>
+          {filasReparto.map((f) => (
+            <div className="reparto-fila" key={f.ciudad}>
+              <span className="reparto-info">
+                <strong>{etiquetaVenta({ ciudad: f.ciudad })}</strong>
+                {f.ciudad === r.venta.ciudad && <> · mejor precio</>}<br />
+                {f.opcion ? (
+                  <span className="muted">
+                    {fmt(f.opcion.precio)}{f.opcion.conCalidadEsperada ? " esperado" : ""} ({edadTxt(f.opcion.edadHoras)})
+                    {f.opcion.precioMercadoFino
+                      ? <> · ⚠️ mercado fino, capado a 1,5× la media{f.opcion.precioOriginal ? <> (orden a {fmt(f.opcion.precioOriginal)})</> : null}</>
+                      : f.opcion.precioAjustado && <> · precio capado por estabilidad</>}
+                    {" "}· neto {fmt(f.opcion.ingresoNeto)}/ud tras impuesto {((f.opcion.impuesto ?? 0) * 100).toFixed(0)}%{f.opcion.setup ? ` + orden ${(f.opcion.setup * 100).toFixed(1)}%` : ""}
+                    {" "}· vende {f.volumen !== null ? fmt(f.volumen) : "?"}/día
+                    {f.cantidad > 0 && <> · ingresos {fmt(f.ingresos)}{f.dias !== null ? <> · ~{f.dias.toFixed(1)} días</> : <> · sin volumen registrado</>}</>}
+                    {f.volumen !== null && f.cantidad > f.volumen && f.cantidad > 0 && <> · ⚠️ supera el volumen de un día</>}
+                  </span>
+                ) : <span className="muted">sin precio fresco en este mercado</span>}
+              </span>
+              <input className="reparto-cantidad" type="number" min={0} inputMode="numeric"
+                aria-label={`Unidades a vender en ${f.ciudad}`}
+                value={f.cantidad} disabled={!f.opcion}
+                onChange={(e) => ponerCantidadReparto(f.ciudad, Number(e.target.value))} />
+            </div>
+          ))}
+          <p className="muted">
+            Repartidas <strong>{fmt(sumaReparto)}</strong> de {fmt(plan.unidades)} ud ·
+            ingresos netos del reparto <strong>{fmt(ingresosReparto)}</strong> ·
+            beneficio <strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{beneficioReparto >= 0 ? "+" : ""}{fmt(beneficioReparto)}</strong>
+            {" "}({fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud crafteada)
+            {repartoManual && <> · frente a todo en {etiquetaVenta(r.venta)}: {beneficioReparto - plan.beneficio >= 0 ? "+" : ""}{fmt(beneficioReparto - plan.beneficio)}</>}
+            {diasReparto !== null && <> · mercado más lento ~{diasReparto.toFixed(1)} días</>}.
+          </p>
+          {sumaReparto !== plan.unidades && (
+            <div className="aviso">⚠️ El reparto suma {fmt(sumaReparto)} ud y el plan craftea {fmt(plan.unidades)}: {sumaReparto < plan.unidades
+              ? <>quedan {fmt(plan.unidades - sumaReparto)} ud sin vender en el cálculo (su coste sí cuenta).</>
+              : <>sobran {fmt(sumaReparto - plan.unidades)} ud que no crafteas.</>} Ajusta las cantidades o pulsa «Ajustar al total».</div>
+          )}
           <h3>Lista de compra por ciudad</h3>
           {[...porCiudad.entries()].map(([ciudad, ls]) => (
             <div key={ciudad}>
@@ -269,18 +383,18 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             {plan.recetaTotal > 0 && <span>Plata receta <strong>{fmt(plan.recetaTotal)}</strong></span>}
             <span>Inversión <strong>{fmt(plan.inversion)}</strong></span>
             {perfil.usarFoco && <span>Foco <strong>{fmt(plan.focoTotal)}</strong></span>}
-            <span>Ingresos <strong>{fmt(plan.ingresos)}</strong></span>
-            <span>Beneficio <strong className={plan.beneficio >= 0 ? "pos" : "neg"}>{plan.beneficio >= 0 ? "+" : ""}{fmt(plan.beneficio)}</strong> ({fmt(plan.beneficioUnidad)}/ud)</span>
-            <span>ROI <strong>{(plan.roi * 100).toFixed(0)}%</strong></span>
+            <span>Ingresos (reparto) <strong>{fmt(ingresosReparto)}</strong></span>
+            <span>Beneficio <strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{beneficioReparto >= 0 ? "+" : ""}{fmt(beneficioReparto)}</strong> ({fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud crafteada)</span>
+            <span>ROI <strong>{(plan.inversion > 0 ? (beneficioReparto / plan.inversion) * 100 : 0).toFixed(0)}%</strong></span>
           </div>
           {lineasPrecioViejo.length > 0 && (
             <div className="aviso">⚠️ Precio viejo en {lineasPrecioViejo.map((l) => `${l.nombre} en ${l.ciudad} (${edadTxt(l.edadHoras)})`).join(", ")}: la orden puede haberse vendido ya y el precio real ser otro. Confírmalo en el juego antes de comprar; la inversión y el beneficio pueden cambiar.</div>
           )}
-          {plan.diasVenta !== null && plan.diasVenta > 1 && (
-            <div className="aviso">⚠️ {fmt(plan.unidades)} ud superan el volumen de {etiquetaVenta(r.venta)} ({fmt(r.volumenDiario ?? 0)}/día, media 7 días): tardarían ~{plan.diasVenta.toFixed(1)} días en venderse ahí{r.volumenTotalMercados != null && r.volumenTotalMercados > (r.volumenDiario ?? 0) && <>; repartiendo entre mercados ({fmt(r.volumenTotalMercados)}/día en total) serían ~{(plan.unidades / r.volumenTotalMercados).toFixed(1)} días</>}.</div>
+          {diasReparto !== null && diasReparto > 1 && (
+            <div className="aviso">⚠️ Con este reparto, el mercado más lento tardaría ~{diasReparto.toFixed(1)} días en absorber su parte (volumen medio 7 días). Reparte más hacia mercados con más volumen si quieres vender antes.</div>
           )}
-          {r.volumenDiario === 0 && (
-            <div className="aviso">⚠️ Sin ventas registradas en 7 días en {etiquetaVenta(r.venta)}: no hay estimación de días de venta en esa ciudad.</div>
+          {sinVolumenReparto.length > 0 && (
+            <div className="aviso">⚠️ Sin ventas registradas en 7 días en {sinVolumenReparto.map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}: no hay estimación de días de venta ahí y puede que no se coloque.</div>
           )}
           {modo === "cantidad" && plan.inversion > perfil.capital && (
             <div className="aviso">⚠️ La inversión ({fmt(plan.inversion)}) supera tu capital del perfil ({fmt(perfil.capital)}).</div>
@@ -288,8 +402,8 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
           {modo === "cantidad" && perfil.usarFoco && plan.focoTotal > perfil.focoDisponible && (
             <div className="aviso">⚠️ Necesitas {fmt(plan.focoTotal)} de foco y en el perfil tienes {fmt(perfil.focoDisponible)}.</div>
           )}
-          {r.venta.esBlackMarket && <div className="aviso">⚠️ La venta es en Black Market (instantánea): hay que transportar a Caerleon cruzando zonas rojas, riesgo full loot no descontado.</div>}
-          {plan.beneficio < 0 && <div className="aviso">⚠️ Con estos precios el plan pierde plata.</div>}
+          {cantidadReparto("Black Market") > 0 && <div className="aviso">⚠️ Parte de la venta es en Black Market (instantánea): hay que transportar a Caerleon cruzando zonas rojas, riesgo full loot no descontado.</div>}
+          {beneficioReparto < 0 && <div className="aviso">⚠️ Con estos precios y este reparto el plan pierde plata.</div>}
           <div className="row">
             <button className="secundario" onClick={copiar}>Copiar lista</button>
             {copiado && <span className="muted">{copiado}</span>}
