@@ -161,12 +161,6 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       setCopiado("Lista copiada.");
     }
   };
-  const compartir = async () => {
-    if (navigator.share) {
-      try { await navigator.share({ title: `Plan: ${r.nombreEs || r.nombre}`, text: textoLista() }); } catch { /* cancelado */ }
-    } else copiar();
-  };
-
   return (
     <div className="plan">
       <div className="row">
@@ -252,7 +246,6 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
           {plan.beneficio < 0 && <div className="aviso">⚠️ Con estos precios el plan pierde plata.</div>}
           <div className="row">
             <button className="secundario" onClick={copiar}>Copiar lista</button>
-            <button className="secundario" onClick={compartir}>Compartir</button>
             {copiado && <span className="muted">{copiado}</span>}
           </div>
         </>
