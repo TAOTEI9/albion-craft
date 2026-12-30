@@ -23,14 +23,55 @@ type Resultado = {
   id: string; nombre: string; nombreEs: string; tier: number; enchant: number; categoria: string;
   ciudadCrafteo: string; esEspecialidad: boolean; retorno: number;
   bonus: { base: number; especialidad: number; foco: number; diario: number; total: number };
-  materiales: { id: string; cantidadPorUnidad: number; ciudadCompra: string; costeNeto: number; edadHoras: number | null }[];
-  costeUnidad: number; tarifaEstacion: number;
-  venta: { ciudad: string; precio: number; edadHoras: number | null; ingresoNeto: number };
+  materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null }[];
+  costeMateriales?: number; costeUnidad: number; tarifaEstacion: number;
+  venta: { ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number; ingresoNeto: number };
   beneficioUnidad: number; roi: number; focoReal: number; plataPorFoco: number | null;
   volumenDiario: number | null; unidadesPotenciales: number; potencialDiario: number; factorLimitante: string;
   volumenPorMercado?: { ciudad: string; volumenDiario: number }[] | null;
   volumenTotalMercados?: number | null;
   avisos: string[];
+};
+
+
+function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
+  return (
+    <div className="muted">
+      Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
+      Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
+      Vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
+      {r.venta.impuesto !== undefined && <> tras impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
+      {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día · media 7 días</>}<br />
+      Potencial {fmt(r.potencialDiario)} plata/día con {fmt(r.unidadesPotenciales)} ud/día (limita: {r.factorLimitante})<br />
+      {r.volumenPorMercado && (
+        <>
+          Ventas/día por mercado (media 7 días):{" "}
+          {[...r.volumenPorMercado].sort((a, b) => b.volumenDiario - a.volumenDiario).map((m) => (
+            <span className="material" key={m.ciudad}>
+              {m.ciudad === r.venta.ciudad ? <strong>{m.ciudad} {fmt(m.volumenDiario)}</strong> : <>{m.ciudad} {fmt(m.volumenDiario)}</>}
+            </span>
+          ))}
+          {r.volumenTotalMercados != null && <><br />Total entre todos los mercados: <strong>{fmt(r.volumenTotalMercados)}/día</strong> (el potencial se calcula con {r.venta.ciudad})</>}
+          <br />
+        </>
+      )}
+      {perfil.usarFoco && <>Foco real/ud {fmt(r.focoReal)}{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata por foco</>}<br /></>}
+      Materiales: {r.materiales.map((m) => (
+        <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {m.nombreEs || m.id} en {m.ciudadCompra}
+          {m.precioUnitario !== undefined && <> a {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}) · neto {fmt(m.costeNeto)}{m.retornable === false ? " · sin retorno" : ""}</span>
+      ))}
+      {r.avisos.length > 0 && <><br />⚠️ {r.avisos.join(" ")}</>}
+    </div>
+  );
+}
+
+type Sugerencia = { id: string; nombre: string; nombreEs: string; tier: number; enchant: number; categoria: string; refinado: boolean };
+type CalculoBuscado = {
+  calculable: boolean; rentable?: boolean; motivo?: string; avisos?: string[];
+  item: { id: string; nombre: string; nombreEs: string; tier: number; enchant: number; categoria: string };
+  resultado?: Resultado;
+  preciosCrudos?: { id: string; nombreEs: string | null; esElObjeto: boolean; porCiudad: { ciudad: string; ventaMin: number; ventaEdadHoras: number | null; compraMax: number }[] }[];
+  preciosLeidosEn?: string;
 };
 
 export default function Home() {
@@ -43,6 +84,14 @@ export default function Home() {
   const [cargando, setCargando] = useState(false);
   const [ultima, setUltima] = useState<Date | null>(null);
   const [cuentaAtras, setCuentaAtras] = useState<number | null>(null);
+  const [busqueda, setBusqueda] = useState("");
+  const [sugerencias, setSugerencias] = useState<Sugerencia[]>([]);
+  const [buscando, setBuscando] = useState(false);
+  const [itemBuscadoId, setItemBuscadoId] = useState<string | null>(null);
+  const [calculoBuscado, setCalculoBuscado] = useState<CalculoBuscado | null>(null);
+  const [estadoBuscado, setEstadoBuscado] = useState("");
+  const itemBuscadoRef = useRef<string | null>(null);
+  const busquedaSeq = useRef(0);
   const enCurso = useRef(false);
   const limiteRef = useRef<number>(0);
   const perfilRef = useRef(perfil); perfilRef.current = perfil;
@@ -54,6 +103,19 @@ export default function Home() {
     if (seg >= 10 && seg <= 3600) intervaloMs.current = seg * 1000;
   }, []);
 
+  const calcularBuscado = useCallback(async (id: string, p: Perfil) => {
+    setEstadoBuscado("Calculando con precios reales…");
+    try {
+      const r = await fetch("/api/buscar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil: p, id }) });
+      const d = await r.json();
+      if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
+      setCalculoBuscado(d);
+      setEstadoBuscado(d.preciosLeidosEn ? `Precios leídos a las ${new Date(d.preciosLeidosEn).toLocaleTimeString("es-ES")}.` : "");
+    } catch (e) {
+      setEstadoBuscado(`Error: ${(e as Error).message}`);
+    }
+  }, []);
+
   const cargarRanking = useCallback(async (p: Perfil, ord: string) => {
     if (enCurso.current) return; // sin solapar peticiones
     enCurso.current = true;
@@ -63,6 +125,7 @@ export default function Home() {
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
       setResultados(d.resultados);
+      if (itemBuscadoRef.current) calcularBuscado(itemBuscadoRef.current, p);
       const leidos = d.preciosLeidosEn ? new Date(d.preciosLeidosEn) : new Date(d.generadoEn);
       setUltima(leidos);
       limiteRef.current = Date.now() + intervaloMs.current;
@@ -74,7 +137,37 @@ export default function Home() {
     }
     enCurso.current = false;
     setCargando(false);
-  }, []);
+  }, [calcularBuscado]);
+
+  const alEscribirBusqueda = (texto: string) => {
+    setBusqueda(texto);
+    const seq = ++busquedaSeq.current;
+    if (texto.trim().length < 2) { setSugerencias([]); return; }
+    setBuscando(true);
+    setTimeout(async () => {
+      if (seq !== busquedaSeq.current) return; // tecleo más nuevo manda
+      try {
+        const r = await fetch(`/api/buscar?q=${encodeURIComponent(texto)}&limite=12`);
+        const d = await r.json();
+        if (seq === busquedaSeq.current) setSugerencias(d.resultados ?? []);
+      } catch { if (seq === busquedaSeq.current) setSugerencias([]); }
+      if (seq === busquedaSeq.current) setBuscando(false);
+    }, 250);
+  };
+
+  const elegirSugerencia = (s: Sugerencia) => {
+    setSugerencias([]);
+    setBusqueda(`${s.nombreEs} T${s.tier}${s.enchant ? `.${s.enchant}` : ""}`);
+    setItemBuscadoId(s.id);
+    itemBuscadoRef.current = s.id;
+    setCalculoBuscado(null);
+    calcularBuscado(s.id, perfilRef.current);
+  };
+
+  const limpiarBuscado = () => {
+    setBusqueda(""); setSugerencias([]); setItemBuscadoId(null);
+    itemBuscadoRef.current = null; setCalculoBuscado(null); setEstadoBuscado("");
+  };
 
   // Sin cuenta y sin perfil guardado: cada visita arranca con los valores
   // por defecto (Europe, Premium) y el jugador ajusta sus datos en
@@ -129,6 +222,69 @@ export default function Home() {
           <h2>Qué craftear</h2>
           <p className="muted">{info}</p>
           <p className="muted">Beneficio neto con materiales, retorno, bono de ciudad/HO, foco, tarifa de estación, impuesto y orden de venta. No descuenta transporte entre ciudades ni riesgo full loot. Cada precio lleva su antigüedad: Albion no tiene API oficial en tiempo real.</p>
+
+          <div className="card buscador">
+            <label htmlFor="buscador-item">Buscar un objeto concreto (todos los crafteables, T4–T8)</label>
+            <input id="buscador-item" type="search" value={busqueda} placeholder="Ej.: espada ancha, espada ancha t6.2, broadsword…"
+              onChange={(e) => alEscribirBusqueda(e.target.value)} autoComplete="off" />
+            {buscando && <p className="muted">Buscando…</p>}
+            {!buscando && busqueda.trim().length >= 2 && sugerencias.length === 0 && !itemBuscadoId && (
+              <p className="muted">Sin objetos con ese nombre. Prueba en español o inglés, o añade tier/encantamiento («t6.2»).</p>
+            )}
+            {sugerencias.length > 0 && (
+              <div className="sugerencias">
+                {sugerencias.map((s) => (
+                  <button key={s.id} className="sugerencia" onClick={() => elegirSugerencia(s)}>
+                    <IconoObjeto id={s.id} nombre={s.nombreEs} tam={36} />
+                    <span className="objeto-info"><strong>{s.nombreEs}</strong> <span className="tier">T{s.tier}{s.enchant ? `.${s.enchant}` : ""}</span><br />
+                    <span className="muted">{s.nombre} · {s.categoria}</span></span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {itemBuscadoId && (
+              <>
+                <div className="row">
+                  <span className="muted">{estadoBuscado}</span>
+                  <button className="secundario" onClick={limpiarBuscado}>Limpiar búsqueda</button>
+                </div>
+                {calculoBuscado && (
+                  <div className="objeto">
+                    <div className="objeto-titulo">
+                      <IconoObjeto id={calculoBuscado.item.id} nombre={calculoBuscado.item.nombreEs} />
+                      <span className="objeto-info">
+                        <strong>{calculoBuscado.item.nombreEs}</strong> <span className="tier">T{calculoBuscado.item.tier}{calculoBuscado.item.enchant ? `.${calculoBuscado.item.enchant}` : ""}</span><br />
+                        {calculoBuscado.calculable && calculoBuscado.resultado ? (
+                          <span className={calculoBuscado.resultado.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>
+                            {calculoBuscado.resultado.beneficioUnidad >= 0 ? "+" : ""}{fmt(calculoBuscado.resultado.beneficioUnidad)} plata/ud
+                            {calculoBuscado.rentable ? " · rentable" : " · no rentable con estos precios"}
+                          </span>
+                        ) : <span className="neg beneficio">Sin cálculo posible: {calculoBuscado.motivo}</span>}
+                      </span>
+                    </div>
+                    {(calculoBuscado.avisos ?? []).map((a, i) => <div className="aviso" key={i}>{a}</div>)}
+                    {calculoBuscado.calculable && calculoBuscado.resultado && (
+                      <DetalleResultado r={calculoBuscado.resultado} perfil={perfil} />
+                    )}
+                    {!calculoBuscado.calculable && calculoBuscado.preciosCrudos && (
+                      <div className="muted">
+                        {calculoBuscado.preciosCrudos.map((pc) => (
+                          <div key={pc.id}>
+                            <strong>{pc.esElObjeto ? "Objeto" : "Material"}: {pc.nombreEs || pc.id}</strong><br />
+                            {pc.porCiudad.filter((c) => c.ventaMin > 0 || c.compraMax > 0).length === 0
+                              ? "Sin precios registrados en ningún mercado."
+                              : pc.porCiudad.filter((c) => c.ventaMin > 0 || c.compraMax > 0).map((c) => (
+                                  <span className="material" key={c.ciudad}>{c.ciudad}: venta {c.ventaMin ? fmt(c.ventaMin) : "—"} ({edadTxt(c.ventaEdadHoras)})</span>
+                                ))}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
           <label>Ordenar por</label>
           <select value={orden} onChange={(e) => { setOrden(e.target.value); cargarRanking(perfil, e.target.value); }}>
             <option value="potencialDiario">Potencial diario</option>
@@ -151,28 +307,7 @@ export default function Home() {
                   <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día · media 7 días</>}</span>
                 </span>
               </summary>
-              <div className="muted">
-                Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
-                Coste/ud {fmt(r.costeUnidad)} (tarifa estación {fmt(r.tarifaEstacion)}) · ROI {(r.roi * 100).toFixed(0)}%<br />
-                Vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día · media 7 días</>}<br />
-                {r.volumenPorMercado && (
-                  <>
-                    Ventas/día por mercado (media 7 días):{" "}
-                    {[...r.volumenPorMercado].sort((a, b) => b.volumenDiario - a.volumenDiario).map((m) => (
-                      <span className="material" key={m.ciudad}>
-                        {m.ciudad === r.venta.ciudad ? <strong>{m.ciudad} {fmt(m.volumenDiario)}</strong> : <>{m.ciudad} {fmt(m.volumenDiario)}</>}
-                      </span>
-                    ))}
-                    {r.volumenTotalMercados != null && <><br />Total entre todos los mercados: <strong>{fmt(r.volumenTotalMercados)}/día</strong> (el potencial se calcula con {r.venta.ciudad})</>}
-                    <br />
-                  </>
-                )}
-                {perfil.usarFoco && <>Foco real/ud {fmt(r.focoReal)}{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata por foco</>}<br /></>}
-                Materiales: {r.materiales.map((m) => (
-                  <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.id} tam={22} /> {m.cantidadPorUnidad}× {m.id} en {m.ciudadCompra} ({edadTxt(m.edadHoras)})</span>
-                ))}
-                {r.avisos.length > 0 && <><br />⚠️ {r.avisos.join(" ")}</>}
-              </div>
+              <DetalleResultado r={r} perfil={perfil} />
             </details>
           ))}
           <AdSlot />

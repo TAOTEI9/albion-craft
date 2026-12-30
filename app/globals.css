@@ -142,3 +142,14 @@ nav.tabs button.activa { color: var(--accent); box-shadow: inset 0 2px 0 var(--a
   nav.tabs button.activa { box-shadow: inset 0 -2px 0 var(--accent); }
 }
 .centro { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+
+/* Buscador de objetos */
+.buscador label { margin-top: 0; }
+.sugerencias { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+button.sugerencia {
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  background: rgba(0,0,0,.25); color: var(--text); border: 1px solid var(--line-soft);
+  box-shadow: none; margin-top: 0; padding: 8px 12px; font-weight: 400;
+}
+button.sugerencia:hover { border-color: var(--accent-2); filter: none; }
+.buscador .objeto { margin-top: 12px; }
