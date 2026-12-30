@@ -48,14 +48,14 @@ type Resultado = {
   materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; artefacto?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null }[];
   costeMateriales?: number; costeUnidad: number; tarifaEstacion: number; plataReceta?: number; cantidadCraft?: number;
   venta: {
-    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean;
+    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean; precioMercadoFino?: boolean;
     edadHoras: number | null; impuesto?: number; setup?: number;
     ingresoNeto: number; modo?: string; esBlackMarket?: boolean;
     calidadEsperada?: {
       puntos: number; precioNormal: number;
-      calidades: { calidad: number; nombre: string; probabilidad: number; precio: number; precioOriginal: number | null; edadHoras: number | null; ingresoNeto: number; estimado: boolean; precioAjustado?: boolean }[];
+      calidades: { calidad: number; nombre: string; probabilidad: number; precio: number; precioOriginal: number | null; edadHoras: number | null; ingresoNeto: number; estimado: boolean; precioAjustado?: boolean; precioMercadoFino?: boolean }[];
     } | null;
-    alternativa?: { ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number; ingresoNeto: number; modo?: string; esBlackMarket?: boolean } | null;
+    alternativa?: { ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean; precioMercadoFino?: boolean; edadHoras: number | null; impuesto?: number; setup?: number; ingresoNeto: number; modo?: string; esBlackMarket?: boolean } | null;
   };
   beneficioUnidad: number; roi: number; focoReal: number; focoBaseUnidad?: number; fce?: number; plataPorFoco: number | null;
   volumenDiario: number | null; unidadesPotenciales: number; potencialDiario: number; factorLimitante: string;
@@ -286,7 +286,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
     <div className="muted">
       Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
       Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
-      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>}{r.venta.precioAjustado && <> · precio capado al medio real{r.venta.precioOriginal ? <> (orden a {fmt(r.venta.precioOriginal)})</> : null}</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
+      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>}{r.venta.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (capado a 1,5× la media local de 7 días{r.venta.precioOriginal ? <>, orden a {fmt(r.venta.precioOriginal)}</> : null})</> : r.venta.precioAjustado && <> · precio capado por estabilidad{r.venta.precioOriginal ? <> (orden a {fmt(r.venta.precioOriginal)})</> : null}</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
       {r.venta.impuesto !== undefined && <> tras impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
       {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día entre todos los mercados</>} · media 7 días, todas las calidades</>}<br />
       {r.venta.calidadEsperada && (
@@ -295,7 +295,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             <span className="material" key={c.calidad}>
               {c.nombre} {(c.probabilidad * 100).toFixed(c.probabilidad < 0.01 ? 2 : 1)}% a {fmt(c.precio)}
               {c.precioOriginal !== null ? <> ({edadTxt(c.edadHoras)})</> : <> (sin precio fresco: valorado como la calidad inferior)</>}
-              {c.precioAjustado && <> · precio capado al medio real</>}
+              {c.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (capado a 1,5× la media local)</> : c.precioAjustado && <> · precio capado por estabilidad</>}
             </span>
           ))}
           <br /></>
@@ -303,7 +303,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       {r.venta.alternativa && (
         <>Comparativa de venta: <strong>{etiquetaVenta(r.venta)}</strong> neto {fmt(r.venta.ingresoNeto)}/ud
         {" "}frente a {etiquetaVenta(r.venta.alternativa)} a {fmt(r.venta.alternativa.precio)} ({edadTxt(r.venta.alternativa.edadHoras)}),
-        neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.setup ? " tras impuesto y orden" : " tras solo impuesto"}.
+        neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.setup ? " tras impuesto y orden" : " tras solo impuesto"}{r.venta.alternativa.precioMercadoFino && <> · ⚠️ precio muy por encima de la media, mercado fino (capado a 1,5× la media local)</>}.
         Gana {etiquetaVenta(r.venta)}.<br /></>
       )}
       {r.venta.esBlackMarket && <span className="aviso">⚠️ Vender en Black Market exige transportar a Caerleon cruzando zonas rojas (riesgo full loot); ese riesgo no está descontado del beneficio.<br /></span>}
@@ -531,6 +531,7 @@ export default function Home() {
                             {calculoBuscado.resultado.beneficioUnidad >= 0 ? "+" : ""}{fmt(calculoBuscado.resultado.beneficioUnidad)} plata/ud
                             {calculoBuscado.rentable ? " · rentable" : " · no rentable con estos precios"}
                             {perfil.usarFoco && <> · foco {fmt(calculoBuscado.resultado.focoReal)}/ud{calculoBuscado.resultado.plataPorFoco !== null && <> · {calculoBuscado.resultado.plataPorFoco.toFixed(1)} plata/foco</>}</>}
+                            {calculoBuscado.resultado.venta.precioMercadoFino && <> · ⚠️ precio muy por encima de la media, mercado fino</>}
                           </span>
                         ) : <span className="neg beneficio">Sin cálculo posible: {calculoBuscado.motivo}</span>}
                       </span>
@@ -577,7 +578,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}</>}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}</span>
+                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}</>}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}{r.venta.precioMercadoFino && <> · ⚠️ precio muy por encima de la media, mercado fino</>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} />

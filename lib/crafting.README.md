@@ -82,15 +82,19 @@ Reglas implementadas:
   transporte a Caerleon por zonas rojas. `modoVenta: "instantanea"`
   explícito limita a BM.
 - Precios viejos/atípicos: se descartan precios más viejos que
-  `edadMaxHoras` y, con ≥3 ciudades, compras <20% de la mediana y ventas
-  >3× la mediana. Además, en la ruta, si el precio de venta supera 2,5× el
-  precio medio real de venta de los últimos 7 días (historial AODP), el
-  ingreso se recalcula con ese precio medio (con calidad esperada, el
-  capado es por calidad contra el precio medio de esa calidad)
-  (`venta.precioAjustado`,
-  `venta.precioReferenciaHistorica` y aviso en la fila): una orden troll de
-  14M en una ciudad sin competencia no encabeza el ranking. Cada precio
-  lleva fecha y edad en horas.
+  `edadMaxHoras` y, con ≥3 ciudades, compras <20% de la mediana; las
+  ventas >3× la mediana se capan provisionalmente sin excluir la ciudad.
+  Después, en la ruta, el precio de venta usado se capa a 1,5× el precio
+  medio real de venta de los últimos 7 días en ese mercado (historial
+  AODP; con calidad esperada, el capado es por calidad contra el precio
+  medio local de esa calidad). Si el original supera ese umbral se marca
+  `venta.precioMercadoFino` y fila/detalle avisan «precio muy por encima
+  de la media, mercado fino» (`venta.precioAjustado`,
+  `venta.precioReferenciaHistorica`): una orden troll de 14M no encabeza
+  el ranking y una orden cara en un mercado fino no infla el beneficio
+  un refresco para desplomarse al siguiente. La referencia es local, así
+  que un mercado legítimamente caro (guiso en Lymhurst) no se capa
+  contra la media global. Cada precio lleva fecha y edad en horas.
 - Salida por objeto (`ResultadoCraft`): desglose de bonus y retorno
   con/sin foco, materiales con ciudad/edad/coste bruto y neto, coste,
   venta, beneficio con/sin foco y principal (según `perfil.usarFoco`),
