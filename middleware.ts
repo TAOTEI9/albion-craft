@@ -21,7 +21,16 @@ const esPublica = createRouteMatcher([
 // Si Clerk aún no está instalado, la app no simula un login: muestra /setup.
 export default clerkConfigurado
   ? clerkMiddleware(async (auth, req) => {
-      if (!esPublica(req)) await auth.protect();
+      if (esPublica(req)) return;
+      const { userId } = await auth();
+      if (userId) return;
+      // Sin sesión: la API responde 401 y las páginas van a /sign-in.
+      // (auth.protect() sin signInUrl configurada devolvía 404 en la raíz.)
+      if (req.nextUrl.pathname.startsWith("/api/"))
+        return NextResponse.json({ ok: false, error: "Sin sesión" }, { status: 401 });
+      const acceso = new URL("/sign-in", req.url);
+      acceso.searchParams.set("redirect_url", req.nextUrl.pathname);
+      return NextResponse.redirect(acceso);
     })
   : function middleware(req: Request) {
       const url = new URL(req.url);
