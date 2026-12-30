@@ -201,6 +201,7 @@ export type ResultadoCraft = {
     alternativa: OpcionVenta | null;
     precioReferenciaHistorica?: number | null; // precio medio real de venta 7d (AODP)
     precioAjustado?: boolean; // true si el precio se capó por estabilidad/anti-troll
+    avisoMercadoFino?: boolean; // alguna vía comparada superó 1,5× su media local (aviso en fila)
     precioSinValidar?: boolean; // sin ventas registradas 7d: precio no contrastado
   };
   beneficioUnidad: number; // escenario principal (según perfil.usarFoco)
@@ -1288,6 +1289,7 @@ export function ajustarVentaAHistorico(
       alternativa: otra,
       precioReferenciaHistorica: precioMedioHistorico,
       precioAjustado: elegidaCapada || undefined,
+      avisoMercadoFino: elegida.precioMercadoFino || otra?.precioMercadoFino || undefined,
     },
     beneficioUnidad: resultado.beneficioUnidad + delta,
     beneficioConFoco,

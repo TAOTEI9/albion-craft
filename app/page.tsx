@@ -48,7 +48,7 @@ type Resultado = {
   materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; artefacto?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null }[];
   costeMateriales?: number; costeUnidad: number; tarifaEstacion: number; plataReceta?: number; cantidadCraft?: number;
   venta: {
-    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean; precioMercadoFino?: boolean;
+    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean; precioMercadoFino?: boolean; avisoMercadoFino?: boolean;
     edadHoras: number | null; impuesto?: number; setup?: number;
     ingresoNeto: number; modo?: string; esBlackMarket?: boolean;
     calidadEsperada?: {
@@ -531,7 +531,7 @@ export default function Home() {
                             {calculoBuscado.resultado.beneficioUnidad >= 0 ? "+" : ""}{fmt(calculoBuscado.resultado.beneficioUnidad)} plata/ud
                             {calculoBuscado.rentable ? " · rentable" : " · no rentable con estos precios"}
                             {perfil.usarFoco && <> · foco {fmt(calculoBuscado.resultado.focoReal)}/ud{calculoBuscado.resultado.plataPorFoco !== null && <> · {calculoBuscado.resultado.plataPorFoco.toFixed(1)} plata/foco</>}</>}
-                            {calculoBuscado.resultado.venta.precioMercadoFino && <> · ⚠️ precio muy por encima de la media, mercado fino</>}
+                            {(calculoBuscado.resultado.venta.avisoMercadoFino ?? calculoBuscado.resultado.venta.precioMercadoFino) && <> · ⚠️ precio muy por encima de la media, mercado fino</>}
                           </span>
                         ) : <span className="neg beneficio">Sin cálculo posible: {calculoBuscado.motivo}</span>}
                       </span>
@@ -578,7 +578,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}</>}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}{r.venta.precioMercadoFino && <> · ⚠️ precio muy por encima de la media, mercado fino</>}</span>
+                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}</>}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · ⚠️ precio muy por encima de la media, mercado fino</>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} />
