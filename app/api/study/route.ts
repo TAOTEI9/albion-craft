@@ -51,7 +51,8 @@ export async function POST(req: Request) {
 
   let bonoDiario = 0; const avisos: string[] = [];
   try {
-    const r = await fetch("https://albionfreemarket.com/daily-bonus", { next: { revalidate: 1800 }, signal: AbortSignal.timeout(15000) });
+    // 10 min: el cambio de bono (10:00 UTC) se refleja en el siguiente refresco de 15 min.
+    const r = await fetch("https://albionfreemarket.com/daily-bonus", { next: { revalidate: 600 }, signal: AbortSignal.timeout(15000) });
     if (r.ok) bonoDiario = parsearBonoDiarioHtml(await r.text(), perfil.servidor).find((b) => b.categoria === categoria)?.valor ?? 0;
   } catch { avisos.push("No se pudo leer el bono diario; se calcula sin él."); }
 

@@ -189,7 +189,8 @@ async function obtenerBonoDiario(
   try {
     const res = await fetch("https://albionfreemarket.com/daily-bonus", {
       headers: { "user-agent": "albion-craft ranking (bono diario)" },
-      next: { revalidate: 1800 },
+      // 10 min: el cambio de bono (10:00 UTC) se refleja en el siguiente refresco de 15 min.
+      next: { revalidate: 600 },
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
