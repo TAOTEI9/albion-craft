@@ -79,7 +79,7 @@ type Resultado = {
   volumenPorMercado?: { ciudad: string; volumenDiario: number }[] | null;
   mercadosVenta?: {
     ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean;
-    precioMercadoFino?: boolean; edadHoras: number | null; impuesto?: number; setup?: number;
+    precioMercadoFino?: boolean; precioViejo?: boolean; edadHoras: number | null; impuesto?: number; setup?: number;
     ingresoNeto: number; modo?: string; esBlackMarket?: boolean; conCalidadEsperada?: boolean;
   }[];
   volumenTotalMercados?: number | null;
@@ -217,7 +217,9 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   };
   const repartirSegunVolumen = () =>
     repartirProporcional(filasReparto
-      .filter((f) => f.opcion && f.volumen !== null && f.volumen > 0)
+      // Automático solo entre precios frescos; usar uno viejo es
+      // decisión manual del usuario, no de este botón.
+      .filter((f) => f.opcion && !f.opcion.precioViejo && f.volumen !== null && f.volumen > 0)
       .map((f) => ({ ciudad: f.ciudad, peso: f.volumen as number })));
   const ajustarRepartoAlTotal = () =>
     repartirProporcional(filasReparto.filter((f) => f.cantidad > 0).map((f) => ({ ciudad: f.ciudad, peso: f.cantidad })));
@@ -234,7 +236,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
       `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (precio esperado según calidad al craftear, estimación)" : ""}`,
       `Reparto de venta (${fmt(sumaReparto)} de ${fmt(plan.unidades)} ud):`,
       ...filasReparto.filter((f) => f.cantidad > 0).map((f) =>
-        `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"} (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""}) = ${fmt(f.ingresos)} netos${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
+        `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"} (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioViejo ? ", ⚠️ precio viejo: confírmalo en el juego" : ""}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""}) = ${fmt(f.ingresos)} netos${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
       "",
       `Lista de compra: cantidades A COMPRAR ya descontando el retorno esperado del ${(r.retorno * 100).toFixed(1)}% en ${r.ciudadCrafteo}${r.esEspecialidad ? " (especialidad)" : ""}${perfil.usarFoco ? " con foco" : " sin foco"}${r.bonus.diario > 0 ? ` y bono diario +${r.bonus.diario}%` : ""}:`,
     ];
@@ -309,7 +311,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             {r.venta.setup ? ` + orden ${((r.venta.setup ?? 0) * 100).toFixed(1)}%` : ""}.
           </p>
           <h3>Reparto de venta</h3>
-          <p className="muted">Pon cuántas quieres vender en cada mercado y el cálculo usa ese reparto. Precio de orden en ciudades y venta instantánea en Black Market, ya capado contra la media local si es mercado fino. Por defecto, todo en la mejor opción ({etiquetaVenta(r.venta)}).</p>
+          <p className="muted">Pon cuántas quieres vender en cada mercado y el cálculo usa ese reparto. Precio de orden en ciudades y venta instantánea en Black Market, ya capado contra la media local si es mercado fino. Los mercados con precio viejo también se pueden usar aquí, con aviso y su antigüedad; solo se bloquea un mercado si nunca se registró precio. Por defecto, todo en la mejor opción ({etiquetaVenta(r.venta)}).</p>
           <div className="plan-modos">
             <button className="secundario" onClick={() => setRepartoManual(null)}>Todo en la mejor opción</button>
             <button className="secundario" onClick={repartirSegunVolumen}>Repartir según volumen</button>
@@ -325,6 +327,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
                 {f.opcion ? (
                   <span className="muted">
                     {fmt(f.opcion.precio)}{f.opcion.conCalidadEsperada ? " esperado" : ""} ({edadTxt(f.opcion.edadHoras)})
+                    {f.opcion.precioViejo && <> · ⚠️ precio viejo, confírmalo en el juego</>}
                     {f.opcion.precioMercadoFino
                       ? <> · ⚠️ mercado fino, capado a 1,5× la media{f.opcion.precioOriginal ? <> (orden a {fmt(f.opcion.precioOriginal)})</> : null}</>
                       : f.opcion.precioAjustado && <> · precio capado por estabilidad</>}
@@ -333,7 +336,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
                     {f.cantidad > 0 && <> · ingresos {fmt(f.ingresos)}{f.dias !== null ? <> · ~{f.dias.toFixed(1)} días</> : <> · sin volumen registrado</>}</>}
                     {f.volumen !== null && f.cantidad > f.volumen && f.cantidad > 0 && <> · ⚠️ supera el volumen de un día</>}
                   </span>
-                ) : <span className="muted">sin precio fresco en este mercado</span>}
+                ) : <span className="muted">sin precio registrado en este mercado</span>}
               </span>
               <input className="reparto-cantidad" type="number" min={0} inputMode="numeric"
                 aria-label={`Unidades a vender en ${f.ciudad}`}
@@ -349,6 +352,9 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             {repartoManual && <> · frente a todo en {etiquetaVenta(r.venta)}: {beneficioReparto - plan.beneficio >= 0 ? "+" : ""}{fmt(beneficioReparto - plan.beneficio)}</>}
             {diasReparto !== null && <> · mercado más lento ~{diasReparto.toFixed(1)} días</>}.
           </p>
+          {filasReparto.some((f) => f.cantidad > 0 && f.opcion?.precioViejo) && (
+            <div className="aviso">⚠️ Parte del reparto usa precio viejo en {filasReparto.filter((f) => f.cantidad > 0 && f.opcion?.precioViejo).map((f) => `${etiquetaVenta({ ciudad: f.ciudad })} (${edadTxt(f.opcion?.edadHoras ?? null)})`).join(", ")}: supera la antigüedad máxima de tu perfil y la orden puede ya no estar. Confírmalo en el juego; el beneficio de esa parte puede cambiar.</div>
+          )}
           {sumaReparto !== plan.unidades && (
             <div className="aviso">⚠️ El reparto suma {fmt(sumaReparto)} ud y el plan craftea {fmt(plan.unidades)}: {sumaReparto < plan.unidades
               ? <>quedan {fmt(plan.unidades - sumaReparto)} ud sin vender en el cálculo (su coste sí cuenta).</>

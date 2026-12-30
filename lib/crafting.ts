@@ -126,6 +126,7 @@ export type OpcionVenta = {
   precioOriginal?: number; // precio AODP sin capar, si difiere del usado
   precioAjustado?: boolean; // capado por anti-atípicos o contra el historial
   precioMercadoFino?: boolean; // original >1,5× la media local 7d: precio capado a 1,5×
+  precioViejo?: boolean; // supera la edad máxima del perfil; solo usable en el reparto manual
   fechaPrecio: string | null;
   edadHoras: number | null;
   impuesto: number; // 0.04 premium / 0.08 sin premium
@@ -204,11 +205,15 @@ export type ResultadoCraft = {
     avisoMercadoFino?: boolean; // alguna vía comparada superó 1,5× su media local (aviso en fila)
     precioSinValidar?: boolean; // sin ventas registradas 7d: precio no contrastado
   };
-  // Todas las vías de venta con precio fresco (orden en cada ciudad +
-  // instantánea en Black Market), ordenadas por ingreso neto: el plan de
-  // crafteo las usa para repartir la venta entre mercados. Los mercados
-  // sin precio fresco no aparecen; la interfaz los muestra sin precio.
+  // Vías de venta dentro de la edad máxima del perfil. Son las únicas
+  // que pueden ganar como venta principal/alternativa y alimentar el
+  // ranking; un precio viejo no debe desplazar a uno fresco.
   mercadosVenta: OpcionVenta[];
+  // Todas las vías con algún precio registrado, también si supera la
+  // edad máxima (marcadas precioViejo). Solo las usa el reparto manual
+  // del plan, asumiendo el usuario el riesgo; si nunca hubo precio en
+  // un mercado, no aparece y la interfaz lo bloquea.
+  mercadosVentaReparto: OpcionVenta[];
   beneficioUnidad: number; // escenario principal (según perfil.usarFoco)
   beneficioConFoco: number;
   beneficioSinFoco: number;
@@ -833,7 +838,11 @@ export function calcularCraft(
           calidadEsperada: null,
         }
       : null;
-  const opcionEsperada = (ciudad: string, modo: ModoVenta): OpcionVenta | null => {
+  const opcionEsperada = (
+    ciudad: string,
+    modo: ModoVenta,
+    edadLimite: number | null,
+  ): OpcionVenta | null => {
     let precioPrevio = 0;
     const calidades: CalidadVenta[] = [1, 2, 3, 4, 5].map((q) => {
       // Candidato ya filtrado por antigüedad y con el cap anti-atípicos
@@ -841,7 +850,7 @@ export function calcularCraft(
       const cand = candidatosPrecio(
         precios.get(item.id),
         modo === "orden" ? "ventaOrden" : "ventaInstantanea",
-        edadMax,
+        edadLimite,
         ahora,
         q,
       ).find((c) => c.ciudad === ciudad);
@@ -901,39 +910,66 @@ export function calcularCraft(
   // tras contrastar con el historial, la ganadora puede quedar capada
   // por debajo de otra y hay que poder cambiar a ella, y el plan de
   // crafteo necesita cada mercado para repartir la venta entre ellos.
-  let opcionesCiudad: OpcionVenta[] = [];
-  let opcionBM: OpcionVenta | null;
-  if (conCalidad) {
-    // Ciudades con precio fresco en calidad Normal (el anti-atípicos
-    // capa, no excluye); entre ellas gana el mayor precio esperado.
-    const ciudades =
-      modoVenta === "instantanea"
+  const generarOpcionesVenta = (
+    edadLimite: number | null,
+    incluirCiudades: boolean,
+  ): OpcionVenta[] => {
+    let opcionesCiudad: OpcionVenta[] = [];
+    let opcionBM: OpcionVenta | null;
+    if (conCalidad) {
+      // Ciudades con precio en calidad Normal (el anti-atípicos capa,
+      // no excluye); entre ellas gana el mayor precio esperado.
+      const ciudades = !incluirCiudades
         ? []
-        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora).map((c) => c.ciudad);
-    opcionesCiudad = ciudades
-      .map((ciudad) => opcionEsperada(ciudad, "orden"))
-      .filter((o): o is OpcionVenta => o !== null)
-      .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
-    opcionBM =
-      candidatosPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora).length > 0
-        ? opcionEsperada("Black Market", "instantanea")
-        : null;
-  } else {
-    opcionesCiudad =
-      modoVenta === "instantanea"
+        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadLimite, ahora).map((c) => c.ciudad);
+      opcionesCiudad = ciudades
+        .map((ciudad) => opcionEsperada(ciudad, "orden", edadLimite))
+        .filter((o): o is OpcionVenta => o !== null)
+        .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
+      opcionBM =
+        candidatosPrecio(precios.get(item.id), "ventaInstantanea", edadLimite, ahora).length > 0
+          ? opcionEsperada("Black Market", "instantanea", edadLimite)
+          : null;
+    } else {
+      opcionesCiudad = !incluirCiudades
         ? []
-        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora)
+        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadLimite, ahora)
             .sort((a, b) => b.precio - a.precio)
             .map((c) => opcionDe(c, "orden"))
             .filter((o): o is OpcionVenta => o !== null);
-    opcionBM = opcionDe(
-      mejorPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora),
-      "instantanea",
-    );
+      opcionBM = opcionDe(
+        mejorPrecio(precios.get(item.id), "ventaInstantanea", edadLimite, ahora),
+        "instantanea",
+      );
+    }
+    return [...opcionesCiudad, opcionBM]
+      .filter((o): o is OpcionVenta => o !== null)
+      .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
+  };
+  const opcionesVenta = generarOpcionesVenta(edadMax, modoVenta !== "instantanea");
+  // Reparto manual: todos los mercados con algún precio registrado,
+  // aunque supere la edad máxima del perfil. Esas opciones van marcadas
+  // precioViejo y NO entran en opcionesVenta, así que no pueden ganar
+  // como venta principal ni alterar el ranking. Si un mercado ya tiene
+  // opción fresca se reutiliza esa misma; solo se añaden los viejos que
+  // faltaban. Sin precio nunca registrado, el mercado no aparece.
+  const esPrecioViejoVenta = (o: OpcionVenta) =>
+    edadMax != null && edadMax > 0 &&
+    (o.edadHoras === null || o.edadHoras > edadMax ||
+      (o.calidadEsperada?.calidades.some(
+        (c) => c.precioOriginal !== null && (c.edadHoras === null || c.edadHoras > edadMax),
+      ) ?? false));
+  const opcionesRepartoPorCiudad = new Map(opcionesVenta.map((o) => [o.ciudad, o]));
+  for (const opcion of generarOpcionesVenta(null, true)) {
+    if (!opcionesRepartoPorCiudad.has(opcion.ciudad)) {
+      opcionesRepartoPorCiudad.set(opcion.ciudad, {
+        ...opcion,
+        precioViejo: esPrecioViejoVenta(opcion) || undefined,
+      });
+    }
   }
-  const opcionesVenta = [...opcionesCiudad, opcionBM].filter(
-    (o): o is OpcionVenta => o !== null,
-  );
+  const opcionesVentaReparto = [...opcionesRepartoPorCiudad.values()]
+    .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
   if (opcionesVenta.length === 0) {
     return { ok: false, motivo: `sin precio de venta (${modoVenta}) para ${item.id}` };
   }
@@ -1012,6 +1048,7 @@ export function calcularCraft(
     costeUnidad: escPrincipal.costeUnidad,
     venta: { ...venta, alternativa },
     mercadosVenta: opcionesVenta,
+    mercadosVentaReparto: opcionesVentaReparto,
     beneficioUnidad: escPrincipal.beneficio,
     beneficioConFoco: conFoco.beneficio,
     beneficioSinFoco: sinFoco.beneficio,
@@ -1335,6 +1372,14 @@ export function ajustarVentaAHistorico(
     mejorIngreso(despues, "ingresoNetoSinFoco") - mejorIngreso(antes, "ingresoNetoSinFoco");
   const beneficioConFoco = resultado.beneficioConFoco + deltaCon;
   const beneficioSinFoco = resultado.beneficioSinFoco + deltaSin;
+  // El reparto manual también debe usar precios viejos ya contrastados
+  // contra su media local. Los mercados frescos se sustituyen por su
+  // versión capada de arriba; los viejos se capan aparte y siguen sin
+  // poder convertirse en venta principal.
+  const frescasCapadasPorCiudad = new Map(despues.map((o) => [o.ciudad, o]));
+  const mercadosVentaReparto = resultado.mercadosVentaReparto
+    .map((o) => frescasCapadasPorCiudad.get(o.ciudad) ?? capar(o).opcion)
+    .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
   const ajustado: ResultadoCraft = {
     ...resultado,
     venta: {
@@ -1345,6 +1390,7 @@ export function ajustarVentaAHistorico(
       avisoMercadoFino: elegida.precioMercadoFino || otra?.precioMercadoFino || undefined,
     },
     mercadosVenta: despues,
+    mercadosVentaReparto,
     beneficioUnidad: resultado.beneficioUnidad + delta,
     beneficioConFoco,
     beneficioSinFoco,

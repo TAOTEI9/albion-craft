@@ -280,6 +280,7 @@ export async function POST(req: Request) {
     resultados: conVolumen.slice(0, filtros.limite).map((r) => ({
       ...r,
       mercadosVenta: mercadosVentaParaCliente(r),
+      mercadosVentaReparto: undefined,
       volumenPorMercado: historial.get(r.id)?.volumenPorMercado ?? null,
       volumenTotalMercados: historial.get(r.id)?.volumenTotalMercados ?? null,
     })),

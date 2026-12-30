@@ -81,8 +81,12 @@ Reglas implementadas:
   comparativa, y si gana BM (`venta.esBlackMarket`) la fila avisa del
   transporte a Caerleon por zonas rojas. `modoVenta: "instantanea"`
   explícito limita a BM.
-- Precios viejos/atípicos: se descartan precios más viejos que
-  `edadMaxHoras` y, con ≥3 ciudades, compras <20% de la mediana; las
+- Precios viejos/atípicos: para elegir venta principal y ranking se
+  descartan precios más viejos que `edadMaxHoras`. El reparto manual del
+  plan recibe además todos los mercados con algún precio registrado
+  (`mercadosVentaReparto`), marcados `precioViejo` si superan ese límite,
+  para poder repartir asumiendo el riesgo; solo se bloquea un mercado
+  sin precio nunca. Con ≥3 ciudades, compras <20% de la mediana; las
   ventas >3× la mediana se capan provisionalmente sin excluir la ciudad.
   Después, en la ruta, el precio de venta usado se capa a 1,5× el precio
   medio real de venta de los últimos 7 días en ese mercado (historial

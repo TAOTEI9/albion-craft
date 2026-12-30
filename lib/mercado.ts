@@ -129,13 +129,16 @@ export async function obtenerBonoDiario(
  * de la respuesta del ranking; el precio ya es el esperado si aplica.
  */
 export function mercadosVentaParaCliente(resultado: ResultadoCraft) {
-  return resultado.mercadosVenta.map((o) => ({
+  // Para el reparto manual viajan también los mercados con precio viejo
+  // (precioViejo), aunque no puedan ganar en el ranking.
+  return resultado.mercadosVentaReparto.map((o) => ({
     modo: o.modo,
     ciudad: o.ciudad,
     precio: o.precio,
     precioOriginal: o.precioOriginal,
     precioAjustado: o.precioAjustado,
     precioMercadoFino: o.precioMercadoFino,
+    precioViejo: o.precioViejo,
     edadHoras: o.edadHoras,
     impuesto: o.impuesto,
     setup: o.setup,

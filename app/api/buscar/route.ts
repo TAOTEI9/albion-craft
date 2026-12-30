@@ -249,6 +249,7 @@ export async function POST(req: Request) {
     resultado: {
       ...conVolumen,
       mercadosVenta: mercadosVentaParaCliente(conVolumen),
+      mercadosVentaReparto: undefined,
       materiales: conVolumen.materiales.map((m) => ({
         ...m,
         nombreEs: ITEM_POR_ID.get(m.id)?.nombreEs ?? null,
