@@ -65,7 +65,7 @@ type Resultado = {
   materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; artefacto?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null }[];
   costeMateriales?: number; costeUnidad: number; tarifaEstacion: number; plataReceta?: number; cantidadCraft?: number;
   venta: {
-    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean; precioMercadoFino?: boolean; avisoMercadoFino?: boolean;
+    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean; precioMercadoFino?: boolean; avisoMercadoFino?: boolean; precioSinValidar?: boolean;
     edadHoras: number | null; impuesto?: number; setup?: number;
     ingresoNeto: number; modo?: string; esBlackMarket?: boolean;
     calidadEsperada?: {
@@ -86,6 +86,44 @@ type Resultado = {
   avisos: string[];
 };
 
+
+/**
+ * Aviso de liquidez bien visible: un beneficio por unidad alto no sirve
+ * si nadie compra el objeto (p. ej. poción de veneno T4.2: 0 ventas en
+ * 7 días; la T4.1, 2,3/día). Va al principio del detalle y del plan,
+ * no enterrado entre los avisos del final.
+ */
+function AvisoLiquidez({ r }: { r: Resultado }) {
+  const total = r.volumenTotalMercados ?? null;
+  if (r.venta.precioSinValidar || total === 0) {
+    return (
+      <div className="aviso aviso-grave">
+        ⛔ <strong>Sin ventas registradas en 7 días en ningún mercado:</strong> nadie lo está
+        comprando, así que el beneficio es solo teórico y el precio de venta no está validado.
+        No recomendado craftearlo para vender.
+      </div>
+    );
+  }
+  if (total !== null && total < 5) {
+    return (
+      <div className="aviso aviso-grave">
+        ⚠️ <strong>Casi no se compra:</strong> solo {total.toLocaleString("es-ES", { maximumFractionDigits: 1 })} ventas/día entre todos los
+        mercados (media 7 días). El beneficio por unidad engaña: colocar una tanda grande
+        tardaría semanas y el precio puede caer. Beneficio teórico a esa escala.
+      </div>
+    );
+  }
+  if (r.volumenDiario === 0) {
+    return (
+      <div className="aviso">
+        ⚠️ Sin ventas registradas en 7 días en {etiquetaVenta(r.venta)}, la ciudad de venta
+        elegida por precio{total !== null && <> (sí se vende en otros mercados: {fmt(total)}/día en total)</>}:
+        ahí puede no colocarse; mira el reparto de venta del plan.
+      </div>
+    );
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // Plan de crafteo + lista de compra (solo sesión, no se guarda nada)
@@ -280,6 +318,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
         <strong>Plan de crafteo</strong>
         <span className="muted">solo esta visita, no se guarda</span>
       </div>
+      <AvisoLiquidez r={r} />
       <div className="plan-modos" role="group" aria-label="Modo del plan">
         <button className={modo === "cantidad" ? "" : "secundario"} onClick={() => setModo("cantidad")}>Cantidad</button>
         <button className={modo === "auto" ? "" : "secundario"} onClick={() => setModo("auto")}>Con mi capital y foco</button>
@@ -425,6 +464,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const [planAbierto, setPlanAbierto] = useState(false);
   return (
     <div className="muted">
+      <AvisoLiquidez r={r} />
       Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
       Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
       Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>}{r.venta.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (capado a 1,5× la media local de 7 días{r.venta.precioOriginal ? <>, orden a {fmt(r.venta.precioOriginal)}</> : null})</> : r.venta.precioAjustado && <> · precio capado por estabilidad{r.venta.precioOriginal ? <> (orden a {fmt(r.venta.precioOriginal)})</> : null}</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
@@ -670,7 +710,9 @@ export default function Home() {
                         {calculoBuscado.calculable && calculoBuscado.resultado ? (
                           <span className={calculoBuscado.resultado.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>
                             {calculoBuscado.resultado.beneficioUnidad >= 0 ? "+" : ""}{fmt(calculoBuscado.resultado.beneficioUnidad)} plata/ud
-                            {calculoBuscado.rentable ? " · rentable" : " · no rentable con estos precios"}
+                            {calculoBuscado.resultado.venta.precioSinValidar || (calculoBuscado.resultado.volumenTotalMercados ?? 99) < 5
+                              ? " · beneficio teórico: casi no se compra (mira el aviso)"
+                              : calculoBuscado.rentable ? " · rentable" : " · no rentable con estos precios"}
                             {perfil.usarFoco && <> · foco {fmt(calculoBuscado.resultado.focoReal)}/ud{calculoBuscado.resultado.plataPorFoco !== null && <> · {calculoBuscado.resultado.plataPorFoco.toFixed(1)} plata/foco</>}</>}
                             {(calculoBuscado.resultado.venta.avisoMercadoFino ?? calculoBuscado.resultado.venta.precioMercadoFino) && <> · ⚠️ precio muy por encima de la media, mercado fino</>}
                           </span>
@@ -719,7 +761,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}</>}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · ⚠️ precio muy por encima de la media, mercado fino</>}</span>
+                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}</>}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · ⚠️ precio muy por encima de la media, mercado fino</>}{(r.volumenTotalMercados ?? 99) < 5 && <> · ⚠️ casi no se compra ({(r.volumenTotalMercados ?? 0).toLocaleString("es-ES", { maximumFractionDigits: 1 })}/día en total)</>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · ⚠️ sin ventas en la ciudad de venta</>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} />

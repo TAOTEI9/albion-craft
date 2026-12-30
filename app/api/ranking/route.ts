@@ -233,7 +233,7 @@ export async function POST(req: Request) {
       // encabece. Si el historial falló (ventasRegistradas null) no se
       // excluye a ciegas.
       const h = historial.get(r.id);
-      if (r.venta.precioSinValidar && h?.ventasRegistradas === 0) {
+      if (h?.ventasRegistradas === 0) {
         sinValidar++;
         return false;
       }
