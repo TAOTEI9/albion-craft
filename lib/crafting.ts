@@ -478,10 +478,34 @@ function tokensDe(texto: string): string[] {
   return normalizarTexto(texto).split(" ").filter(Boolean);
 }
 
+// Familias de cocina/alquimia: en el Destiny Board la spec es por familia
+// (Pie Chef cubre pastel normal y de pescado), y el desplegable guarda la
+// subcategoría del juego (pies, soups…). También se acepta el nombre en
+// español por si viene escrito a mano.
+const FAMILIAS_SPEC: Record<string, string[]> = {
+  soups: ["soups"], sopas: ["soups"], sopa: ["soups"],
+  salads: ["salads"], ensaladas: ["salads"], ensalada: ["salads"],
+  pies: ["pies"], pasteles: ["pies"], pastel: ["pies"],
+  omelettes: ["omelettes"], tortillas: ["omelettes"], tortilla: ["omelettes"],
+  stews: ["stews"], guisos: ["stews"], guiso: ["stews"],
+  sandwiches: ["sandwiches"], bocadillos: ["sandwiches"], bocadillo: ["sandwiches"],
+  roasts: ["roasts"], asados: ["roasts"], asado: ["roasts"],
+  ingredientes: ["bread", "butter", "other"],
+  alcohol: ["alcohol"], alcoholes: ["alcohol"],
+  heal: ["heal"], energy: ["energy"], poison: ["poison"], berserk: ["berserk"],
+  lava: ["lava"], tornado: ["tornado"], gather: ["gather"], lifeward: ["lifeward"],
+  acid: ["acid"], cleanse: ["cleanse"], calming: ["calming"],
+  gigantify: ["gigantify"], slowfield: ["slowfield"], resistance: ["resistance"],
+  invisibility: ["invisibility"],
+};
+
 // ¿La especialización escrita por el jugador apunta a este objeto concreto?
 function esSpecPropia(item: ItemCraft, especializacion: string): boolean {
   const spec = normalizarTexto(especializacion);
   if (!spec) return false;
+  if ((item.categoria === "food" || item.categoria === "potion") && FAMILIAS_SPEC[spec]) {
+    return FAMILIAS_SPEC[spec].includes(item.subcategoria);
+  }
   if (item.refinado) {
     // La spec de refinado es por tier: "T6", "lingotes t6", nombre del material…
     const tierEnTexto = spec.match(/\bt\s?([4-8])\b/)?.[1];
