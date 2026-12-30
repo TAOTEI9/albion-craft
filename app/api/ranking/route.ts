@@ -274,6 +274,10 @@ type HistorialAodp = {
 type HistorialItem = {
   volumenCiudadVenta: number | null; // ventas/día en la ciudad de venta (0 = sin ventas)
   precioMedio: number | null; // precio medio real de venta 7d, todos los mercados
+  // Ventas/día (media 7 días) por mercado, en el orden de CIUDADES_MERCADO;
+  // null si el historial falló y no se puede saber.
+  volumenPorMercado: { ciudad: string; volumenDiario: number }[] | null;
+  volumenTotalMercados: number | null; // suma de los 8 mercados
 };
 
 /**
@@ -286,7 +290,10 @@ async function obtenerHistorial(
   candidatos: ResultadoCraft[],
 ): Promise<{ historial: Map<string, HistorialItem>; aviso: string | null }> {
   const ciudadVenta = new Map(candidatos.map((c) => [c.id, c.venta.ciudad]));
-  const acumulado = new Map<string, { volumenCiudad: number; ventas: number; importe: number }>();
+  const acumulado = new Map<
+    string,
+    { volumenCiudad: number; ventas: number; importe: number; porMercado: Map<string, number> }
+  >();
   const grupos = lotes(candidatos.map((c) => c.id), 40);
   let errores = 0;
   await enParalelo(grupos, 4, async (grupo) => {
@@ -300,12 +307,13 @@ async function obtenerHistorial(
         const ultimos = (serie.data ?? []).slice(-7);
         if (ultimos.length === 0) continue;
         if (!acumulado.has(serie.item_id)) {
-          acumulado.set(serie.item_id, { volumenCiudad: 0, ventas: 0, importe: 0 });
+          acumulado.set(serie.item_id, { volumenCiudad: 0, ventas: 0, importe: 0, porMercado: new Map() });
         }
         const a = acumulado.get(serie.item_id)!;
         const ventas = ultimos.reduce((sum, d) => sum + (d.item_count || 0), 0);
         a.ventas += ventas;
         a.importe += ultimos.reduce((sum, d) => sum + (d.item_count || 0) * (d.avg_price || 0), 0);
+        a.porMercado.set(serie.location, ventas / ultimos.length);
         if (serie.location === ciudadVenta.get(serie.item_id)) {
           a.volumenCiudad = ventas / ultimos.length;
         }
@@ -322,6 +330,19 @@ async function obtenerHistorial(
       // salvo que el historial haya fallado y no se pueda saber.
       volumenCiudadVenta: a ? Math.round(a.volumenCiudad * 10) / 10 : errores > 0 ? null : 0,
       precioMedio: a && a.ventas > 0 ? Math.round(a.importe / a.ventas) : null,
+      // Sin serie en un mercado = 0 ventas registradas ahí (Black Market
+      // incluido solo si AODP devuelve serie; si no, sale a 0).
+      volumenPorMercado:
+        a || errores === 0
+          ? CIUDADES_MERCADO.map((ciudad) => ({
+              ciudad,
+              volumenDiario: Math.round((a?.porMercado.get(ciudad) ?? 0) * 10) / 10,
+            }))
+          : null,
+      volumenTotalMercados:
+        a || errores === 0
+          ? Math.round(CIUDADES_MERCADO.reduce((sum, c) => sum + (a?.porMercado.get(c) ?? 0), 0) * 10) / 10
+          : null,
     });
   }
   return {
@@ -466,6 +487,12 @@ export async function POST(req: Request) {
       idsConsultados: idsPrecios.size,
       lotesAodp: preciosResultado.lotesTotal,
     },
-    resultados: conVolumen.slice(0, filtros.limite),
+    // El desglose por mercado solo viaja en el top mostrado, para no
+    // inflar la respuesta con los cientos de candidatos del pool.
+    resultados: conVolumen.slice(0, filtros.limite).map((r) => ({
+      ...r,
+      volumenPorMercado: historial.get(r.id)?.volumenPorMercado ?? null,
+      volumenTotalMercados: historial.get(r.id)?.volumenTotalMercados ?? null,
+    })),
   });
 }

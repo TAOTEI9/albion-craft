@@ -28,6 +28,8 @@ type Resultado = {
   venta: { ciudad: string; precio: number; edadHoras: number | null; ingresoNeto: number };
   beneficioUnidad: number; roi: number; focoReal: number; plataPorFoco: number | null;
   volumenDiario: number | null; unidadesPotenciales: number; potencialDiario: number; factorLimitante: string;
+  volumenPorMercado?: { ciudad: string; volumenDiario: number }[] | null;
+  volumenTotalMercados?: number | null;
   avisos: string[];
 };
 
@@ -153,6 +155,18 @@ export default function Home() {
                 Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
                 Coste/ud {fmt(r.costeUnidad)} (tarifa estación {fmt(r.tarifaEstacion)}) · ROI {(r.roi * 100).toFixed(0)}%<br />
                 Vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día · media 7 días</>}<br />
+                {r.volumenPorMercado && (
+                  <>
+                    Ventas/día por mercado (media 7 días):{" "}
+                    {[...r.volumenPorMercado].sort((a, b) => b.volumenDiario - a.volumenDiario).map((m) => (
+                      <span className="material" key={m.ciudad}>
+                        {m.ciudad === r.venta.ciudad ? <strong>{m.ciudad} {fmt(m.volumenDiario)}</strong> : <>{m.ciudad} {fmt(m.volumenDiario)}</>}
+                      </span>
+                    ))}
+                    {r.volumenTotalMercados != null && <><br />Total entre todos los mercados: <strong>{fmt(r.volumenTotalMercados)}/día</strong> (el potencial se calcula con {r.venta.ciudad})</>}
+                    <br />
+                  </>
+                )}
                 {perfil.usarFoco && <>Foco real/ud {fmt(r.focoReal)}{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata por foco</>}<br /></>}
                 Materiales: {r.materiales.map((m) => (
                   <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.id} tam={22} /> {m.cantidadPorUnidad}× {m.id} en {m.ciudadCompra} ({edadTxt(m.edadHoras)})</span>
