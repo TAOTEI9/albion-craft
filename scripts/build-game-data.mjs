@@ -58,8 +58,12 @@ const numero = (v, def = 0) => {
   return Number.isFinite(n) ? n : def;
 };
 
-// Id estilo AODP de un material: T4_METALBAR_LEVEL1 -> T4_METALBAR_LEVEL1@1
+// Id estilo AODP de un material: T4_METALBAR_LEVEL1 -> T4_METALBAR_LEVEL1@1.
+// Excepción: extractos arcanos y salsas de pescado llevan el nivel en el
+// propio nombre y en AODP NO llevan sufijo @n (T1_ALCHEMY_EXTRACT_LEVEL2,
+// T1_FISHSAUCE_LEVEL1); con @n no hay precios en ningún mercado.
 function idMaterial(uniqueName) {
+  if (/_(ALCHEMY_EXTRACT|FISHSAUCE)_LEVEL\d$/.test(uniqueName)) return uniqueName;
   const m = uniqueName.match(/_LEVEL(\d)$/);
   return m ? `${uniqueName}@${m[1]}` : uniqueName;
 }

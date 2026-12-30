@@ -41,8 +41,17 @@ const INGREDIENTES: Record<string, string> = {
   FISH: "Pescado", HERB: "Hierba", MUSHROOM: "Seta", FLOUR: "Harina",
   BUTTER: "Mantequilla", CHEESE: "Queso",
 };
+const EXTRACTOS_Y_SALSAS: Record<string, string> = {
+  T1_ALCHEMY_EXTRACT_LEVEL1: "Extracto arcano básico",
+  T1_ALCHEMY_EXTRACT_LEVEL2: "Extracto arcano refinado",
+  T1_ALCHEMY_EXTRACT_LEVEL3: "Extracto arcano puro",
+  T1_FISHSAUCE_LEVEL1: "Salsa de pescado básica",
+  T1_FISHSAUCE_LEVEL2: "Salsa de pescado extravagante",
+  T1_FISHSAUCE_LEVEL3: "Salsa de pescado especial",
+};
 function nombreMaterial(id: string, nombreEs?: string | null): string {
   if (nombreEs) return nombreEs;
+  if (EXTRACTOS_Y_SALSAS[id]) return EXTRACTOS_Y_SALSAS[id];
   const base = id.replace(/^T\d+_/, "").replace(/@\d+$/, "").replace(/_LEVEL\d+$/, "");
   if (INGREDIENTES[base]) return INGREDIENTES[base];
   if (base.startsWith("ARTEFACT_")) return `Artefacto (${base.slice(9).replace(/_/g, " ").toLowerCase()})`;
@@ -556,7 +565,7 @@ export default function Home() {
                       <div className="muted">
                         {calculoBuscado.preciosCrudos.map((pc) => (
                           <div key={pc.id}>
-                            <strong>{pc.esElObjeto ? "Objeto" : "Material"}: {pc.nombreEs || pc.id}</strong><br />
+                            <strong>{pc.esElObjeto ? "Objeto" : "Material"}: {nombreMaterial(pc.id, pc.nombreEs)}</strong><br />
                             {pc.porCiudad.filter((c) => c.ventaMin > 0 || c.compraMax > 0).length === 0
                               ? "Sin precios registrados en ningún mercado."
                               : pc.porCiudad.filter((c) => c.ventaMin > 0 || c.compraMax > 0).map((c) => (
