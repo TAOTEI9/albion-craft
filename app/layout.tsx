@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {children}
         <footer
           style={{
-            maxWidth: 760,
+            maxWidth: 860,
             margin: "0 auto",
             // Hueco inferior para que la barra de pestañas de la app
             // (fija) no tape los enlaces legales.

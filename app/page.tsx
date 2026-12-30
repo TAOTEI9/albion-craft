@@ -2,12 +2,22 @@
 
 export const dynamic = "force-dynamic";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PERFIL_POR_DEFECTO, type Perfil } from "@/lib/profile";
 import AdSlot from "@/components/AdSlot";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
 const edadTxt = (h: number | null) => h === null ? "sin dato" : h < 1 ? "hace <1 h" : h < 48 ? `hace ${Math.round(h)} h` : `hace ${Math.round(h / 24)} días`;
+
+function IconoObjeto({ id, nombre, tam = 52 }: { id: string; nombre: string; tam?: number }) {
+  const [fallo, setFallo] = useState(false);
+  if (fallo) return <span className="icono-fallback" style={{ width: tam, height: tam }} aria-hidden>{(nombre || "?").slice(0, 1)}</span>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img className="icono-objeto" src={`https://render.albiononline.com/v1/item/${encodeURIComponent(id)}.png?size=96`}
+      alt="" width={tam} height={tam} loading="lazy" decoding="async" onError={() => setFallo(true)} />
+  );
+}
 
 type Resultado = {
   id: string; nombre: string; nombreEs: string; tier: number; enchant: number; categoria: string;
@@ -29,17 +39,38 @@ export default function Home() {
   const [info, setInfo] = useState("Cargando ranking con precios reales…");
   const [orden, setOrden] = useState("potencialDiario");
   const [cargando, setCargando] = useState(false);
+  const [ultima, setUltima] = useState<Date | null>(null);
+  const [cuentaAtras, setCuentaAtras] = useState<number | null>(null);
+  const enCurso = useRef(false);
+  const limiteRef = useRef<number>(0);
+  const perfilRef = useRef(perfil); perfilRef.current = perfil;
+  const ordenRef = useRef(orden); ordenRef.current = orden;
+  // 15 min por defecto; ?refrescoSegundos=20 solo para probar el mecanismo.
+  const intervaloMs = useRef(15 * 60 * 1000);
+  useEffect(() => {
+    const seg = Number(new URLSearchParams(location.search).get("refrescoSegundos"));
+    if (seg >= 10 && seg <= 3600) intervaloMs.current = seg * 1000;
+  }, []);
 
   const cargarRanking = useCallback(async (p: Perfil, ord: string) => {
+    if (enCurso.current) return; // sin solapar peticiones
+    enCurso.current = true;
     setCargando(true);
     try {
       const r = await fetch("/api/ranking", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil: p, filtros: { orden: ord, limite: 40 } }) });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
       setResultados(d.resultados);
+      const leidos = d.preciosLeidosEn ? new Date(d.preciosLeidosEn) : new Date(d.generadoEn);
+      setUltima(leidos);
+      limiteRef.current = Date.now() + intervaloMs.current;
       const bonos = (d.bonoDiario?.bonos ?? []).map((b: { nombreOriginal?: string; categoria: string; valor: number }) => `+${b.valor}% ${b.nombreOriginal ?? b.categoria}`).join(" · ");
       setInfo(`Precios AODP (${p.servidor}) leídos ${new Date(d.generadoEn).toLocaleTimeString("es-ES")}, refresco cada 15 min. ${d.estadisticas.candidatos} candidatos.${bonos ? ` Bono diario hoy: ${bonos}.` : ""}${d.avisos?.length ? " " + d.avisos.join(" ") : ""}`);
-    } catch (e) { setInfo(`Error: ${(e as Error).message}`); }
+    } catch (e) {
+      setInfo(`Error: ${(e as Error).message}`);
+      limiteRef.current = Date.now() + 60 * 1000; // reintento en 1 min
+    }
+    enCurso.current = false;
     setCargando(false);
   }, []);
 
@@ -51,16 +82,38 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Refresco automático cada 15 min con la página abierta: cuenta atrás
+  // visible, no se reinicia al tocar el perfil y, si la pestaña estuvo
+  // oculta y ya tocaba, refresca al volver.
   useEffect(() => {
-    const t = setInterval(() => cargarRanking(perfil, orden), 15 * 60 * 1000);
-    return () => clearInterval(t);
-  }, [perfil, orden, cargarRanking]);
+    const tick = () => {
+      if (!limiteRef.current) return;
+      const resta = Math.max(0, Math.round((limiteRef.current - Date.now()) / 1000));
+      setCuentaAtras(resta);
+      if (resta === 0 && document.visibilityState === "visible") {
+        cargarRanking(perfilRef.current, ordenRef.current);
+      }
+    };
+    const t = setInterval(tick, 1000);
+    const alVolver = () => { if (document.visibilityState === "visible") tick(); };
+    document.addEventListener("visibilitychange", alVolver);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", alVolver); };
+  }, [cargarRanking]);
 
   return (
     <main>
-      <div className="row"><h1>Albion Craft</h1></div>
-      <p className="muted">Sin cuenta: entra directo. Tus datos no se guardan; rellénalos en «Mi perfil» cada vez que entres.</p>
-      <div>
+      <header className="hero">
+        <div className="hero-marca"><span className="hero-logo" aria-hidden>◆</span> Albion Craft</div>
+        <h1>Qué craftear, con números</h1>
+        <p>Beneficio neto y volumen de ventas de cada objeto, con materiales, retorno, bonos de ciudad y HO, foco e impuestos. Sin cuenta y sin guardar tus datos.</p>
+        <div className="hero-estado" role="status">
+          <span className={cargando ? "punto cargando" : "punto"} aria-hidden />
+          {ultima
+            ? <>Precios leídos a las {ultima.toLocaleTimeString("es-ES")}{cuentaAtras !== null && <> · próximo refresco en {Math.floor(cuentaAtras / 60)}:{String(cuentaAtras % 60).padStart(2, "0")}</>}</>
+            : "Leyendo precios de los mercados…"}
+        </div>
+      </header>
+      <div className="chips">
         <span className="chip">{perfil.servidor}</span>
         <span className="chip">{perfil.premium ? "Premium" : "Sin Premium"}</span>
         <span className="chip">{perfil.usarFoco ? `Con foco (${fmt(perfil.focoDisponible)})` : "Sin foco"}</span>
@@ -83,20 +136,27 @@ export default function Home() {
             <option value="volumenDiario">Volumen diario</option>
           </select>
           <button className="secundario" disabled={cargando} onClick={() => cargarRanking(perfil, orden)}>{cargando ? "Actualizando…" : "Actualizar precios"}</button>
-          {resultados.map((r) => (
-            <details className="card" key={r.id}>
+          {cargando && resultados.length === 0 && <div className="card vacio">Leyendo precios de los 8 mercados…</div>}
+          {!cargando && resultados.length === 0 && <div className="card vacio">Sin resultados con estos datos. Revisa «Mi perfil» o pulsa «Actualizar precios».</div>}
+          {resultados.map((r, i) => (
+            <details className="card objeto" key={r.id}>
               <summary>
-                <strong>{r.nombreEs || r.nombre}</strong> <span className="muted">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
-                <span className={r.beneficioUnidad >= 0 ? "pos" : "neg"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                {" · "}potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante})
-                {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día</>}
+                <span className="rango">{i + 1}</span>
+                <IconoObjeto id={r.id} nombre={r.nombreEs || r.nombre} />
+                <span className="objeto-info">
+                  <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
+                  <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
+                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día</>}</span>
+                </span>
               </summary>
               <div className="muted">
                 Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
                 Coste/ud {fmt(r.costeUnidad)} (tarifa estación {fmt(r.tarifaEstacion)}) · ROI {(r.roi * 100).toFixed(0)}%<br />
                 Vender en {r.venta.ciudad} a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}<br />
                 {perfil.usarFoco && <>Foco real/ud {fmt(r.focoReal)}{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata por foco</>}<br /></>}
-                Materiales: {r.materiales.map((m) => `${m.cantidadPorUnidad}× ${m.id} en ${m.ciudadCompra} (${edadTxt(m.edadHoras)})`).join(" · ")}
+                Materiales: {r.materiales.map((m) => (
+                  <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.id} tam={22} /> {m.cantidadPorUnidad}× {m.id} en {m.ciudadCompra} ({edadTxt(m.edadHoras)})</span>
+                ))}
                 {r.avisos.length > 0 && <><br />⚠️ {r.avisos.join(" ")}</>}
               </div>
             </details>
@@ -153,8 +213,8 @@ function Estudiar({ perfil }: { perfil: Perfil }) {
       <button onClick={calcular}>Calcular</button>
       {estado && <p className="muted">{estado}</p>}
       {filas.map((f, i) => (
-        <div className="card" key={i}>
-          <div className="row"><strong>{f.nombre} T{f.tier}{f.enchant ? `.${f.enchant}` : ""}</strong><span className={f.plataPorMilFama <= 0 ? "pos" : ""}>{fmt(f.plataPorMilFama)} /1.000 fama</span></div>
+        <div className="card objeto" key={i}>
+          <div className="row"><span className="objeto-titulo"><IconoObjeto id={f.id} nombre={f.nombre} tam={40} /><strong>{f.nombre} T{f.tier}{f.enchant ? `.${f.enchant}` : ""}</strong></span><span className={f.plataPorMilFama <= 0 ? "pos" : ""}>{fmt(f.plataPorMilFama)} /1.000 fama</span></div>
           <div className="muted">{VIA[f.via]} en {f.ciudad} · {fmt(f.famaUnidad)} fama/ud · coste {fmt(f.costeUnidad)}/ud<br />
           Necesitas {fmt(f.objetosNecesarios)} objetos · coste total {fmt(f.costeTotal)} plata{f.focoTotal > 0 && <> · foco {fmt(f.focoTotal)} ({f.diasFoco.toFixed(1)} días)</>}</div>
         </div>

@@ -2,3 +2,6 @@ node_modules/
 .next/
 .env*.local
 *.tsbuildinfo
+
+# Imagen hero: viaja en base64 y se decodifica en el build
+public/hero-forja.webp

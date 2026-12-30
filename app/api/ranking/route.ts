@@ -34,15 +34,18 @@ const HOSTS: Record<Perfil["servidor"], string> = {
   asia: "https://east.albion-online-data.com",
 };
 
-const CACHE_MS = 15 * 60 * 1000;
+// Caché de servidor de 10 min, menor que el refresco del cliente (15 min):
+// así cada refresco automático lee precios nuevos de AODP en vez de
+// servir la copia anterior justo cuando toca actualizar.
+const CACHE_MS = 10 * 60 * 1000;
 const cache = new Map<string, { ts: number; datos: unknown }>();
 
-async function fetchJsonCacheado(url: string): Promise<unknown> {
+async function fetchJsonCacheado(url: string): Promise<{ datos: unknown; leidoEn: number }> {
   const guardado = cache.get(url);
-  if (guardado && Date.now() - guardado.ts < CACHE_MS) return guardado.datos;
+  if (guardado && Date.now() - guardado.ts < CACHE_MS) return { datos: guardado.datos, leidoEn: guardado.ts };
   const res = await fetch(url, {
     headers: { "user-agent": "albion-craft ranking (precios AODP)" },
-    next: { revalidate: 900 },
+    next: { revalidate: 600 },
     signal: AbortSignal.timeout(25_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -55,8 +58,9 @@ async function fetchJsonCacheado(url: string): Promise<unknown> {
     throw new Error(`respuesta no JSON: ${texto.slice(0, 120)}`);
   }
   if (cache.size > 400) cache.clear();
-  cache.set(url, { ts: Date.now(), datos });
-  return datos;
+  const ts = Date.now();
+  cache.set(url, { ts, datos });
+  return { datos, leidoEn: ts };
 }
 
 async function enParalelo<T, R>(items: T[], concurrencia: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -228,8 +232,9 @@ type PrecioAodp = {
 async function obtenerPrecios(
   host: string,
   ids: string[],
-): Promise<{ precios: PreciosPorId; lotesOk: number; lotesTotal: number; errores: string[] }> {
+): Promise<{ precios: PreciosPorId; lotesOk: number; lotesTotal: number; errores: string[]; preciosLeidosEn: number }> {
   const precios: PreciosPorId = new Map();
+  let preciosLeidosEn = Date.now();
   const grupos = lotes(ids, 200);
   const errores: string[] = [];
   let lotesOk = 0;
@@ -238,7 +243,8 @@ async function obtenerPrecios(
       `${host}/api/v2/stats/prices/${grupo.join(",")}.json` +
       `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1`;
     try {
-      const datos = (await fetchJsonCacheado(url)) as PrecioAodp[];
+      const { datos, leidoEn } = (await fetchJsonCacheado(url)) as { datos: PrecioAodp[]; leidoEn: number };
+      if (leidoEn < preciosLeidosEn) preciosLeidosEn = leidoEn;
       if (!Array.isArray(datos)) throw new Error("formato inesperado");
       lotesOk++;
       for (const p of datos) {
@@ -255,7 +261,7 @@ async function obtenerPrecios(
       errores.push(e instanceof Error ? e.message : "error desconocido");
     }
   });
-  return { precios, lotesOk, lotesTotal: grupos.length, errores };
+  return { precios, lotesOk, lotesTotal: grupos.length, errores, preciosLeidosEn };
 }
 
 type HistorialAodp = {
@@ -287,7 +293,7 @@ async function obtenerHistorial(
       `${host}/api/v2/stats/history/${grupo.join(",")}.json` +
       `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1&time-scale=24`;
     try {
-      const datos = (await fetchJsonCacheado(url)) as HistorialAodp[];
+      const { datos } = (await fetchJsonCacheado(url)) as { datos: HistorialAodp[]; leidoEn: number };
       if (!Array.isArray(datos)) throw new Error("formato inesperado");
       for (const serie of datos) {
         const ultimos = (serie.data ?? []).slice(-7);
@@ -435,6 +441,8 @@ export async function POST(req: Request) {
     ok: true,
     servidor: perfil.servidor,
     generadoEn: ahora.toISOString(),
+    preciosLeidosEn: new Date(preciosResultado.preciosLeidosEn).toISOString(),
+    refrescoClienteSegundos: 900,
     filtrosAplicados: {
       tiers: filtros.tiers,
       enchantMax: filtros.enchantMax,

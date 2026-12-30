@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     for (let k = 0; k < lista.length; k += 200) {
       const lote = lista.slice(k, k + 200).join(",");
       const url = `${HOSTS[perfil.servidor]}/api/v2/stats/prices/${lote}.json?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1`;
-      const res = await fetch(url, { next: { revalidate: 900 }, signal: AbortSignal.timeout(25000) });
+      const res = await fetch(url, { next: { revalidate: 600 }, signal: AbortSignal.timeout(25000) });
       if (!res.ok) throw new Error(`AODP ${res.status}`);
       type P = { item_id: string; city: string; sell_price_min: number; sell_price_min_date: string; buy_price_max: number; buy_price_max_date: string };
       for (const p of (await res.json()) as P[]) {
