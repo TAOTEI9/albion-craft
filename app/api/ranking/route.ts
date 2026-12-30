@@ -211,7 +211,7 @@ export async function POST(req: Request) {
   const conVolumen = mejores
     .map((r) => {
       const h = historial.get(r.id);
-      const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil, h?.precioMedioPorCalidad);
+      const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil, h?.precioMedioPorCalidad, h?.precioMedioPorMercado);
       // Volumen de la ciudad de venta FINAL (el ajuste anti-troll puede
       // cambiar ciudad ↔ Black Market), desde el desglose por mercado.
       const volumenFinal =

@@ -228,7 +228,7 @@ export async function POST(req: Request) {
   const { historial, aviso: avisoHistorial } = await obtenerHistorial(host, [calculo.resultado]);
   if (avisoHistorial) avisos.push(avisoHistorial);
   const h = historial.get(item.id);
-  const ajustado = ajustarVentaAHistorico(calculo.resultado, h?.precioMedio ?? null, perfil, h?.precioMedioPorCalidad);
+  const ajustado = ajustarVentaAHistorico(calculo.resultado, h?.precioMedio ?? null, perfil, h?.precioMedioPorCalidad, h?.precioMedioPorMercado);
   const volumenFinal =
     h?.volumenPorMercado?.find((m) => m.ciudad === ajustado.venta.ciudad)?.volumenDiario ??
     h?.volumenCiudadVenta ??

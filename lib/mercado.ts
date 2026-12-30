@@ -192,6 +192,15 @@ export type HistorialItem = {
   // null si el historial falló y no se puede saber.
   volumenPorMercado: { ciudad: string; volumenDiario: number }[] | null;
   volumenTotalMercados: number | null; // suma de los 8 mercados
+  // Precio medio real de venta 7d en cada mercado (y por calidad): la
+  // referencia anti-troll debe ser la del mercado de venta, no la media
+  // global, porque hay mercados legítimamente caros (guiso en Lymhurst
+  // se vende de verdad a ~3.694 de media frente a 988 global).
+  precioMedioPorMercado: {
+    ciudad: string;
+    precioMedio: number | null;
+    precioMedioPorCalidad: (number | null)[];
+  }[] | null;
 };
 
 /**
@@ -229,6 +238,10 @@ export async function obtenerHistorial(
       importe: number;
       porMercado: Map<string, number>;
       porCalidad: { ventas: number; importe: number }[];
+      precioPorMercado: Map<
+        string,
+        { ventas: number; importe: number; porCalidad: { ventas: number; importe: number }[] }
+      >;
     }
   >();
   const grupos = lotes(candidatos.map((c) => c.id), 40);
@@ -247,6 +260,7 @@ export async function obtenerHistorial(
             importe: 0,
             porMercado: new Map(),
             porCalidad: Array.from({ length: 5 }, () => ({ ventas: 0, importe: 0 })),
+            precioPorMercado: new Map(),
           });
         }
         const a = acumulado.get(serie.item_id)!;
@@ -272,6 +286,18 @@ export async function obtenerHistorial(
           serie.location,
           (a.porMercado.get(serie.location) ?? 0) + ventas / 7,
         );
+        if (!a.precioPorMercado.has(serie.location)) {
+          a.precioPorMercado.set(serie.location, {
+            ventas: 0,
+            importe: 0,
+            porCalidad: Array.from({ length: 5 }, () => ({ ventas: 0, importe: 0 })),
+          });
+        }
+        const pm = a.precioPorMercado.get(serie.location)!;
+        pm.ventas += ventas;
+        pm.importe += importe;
+        pm.porCalidad[calidad - 1].ventas += ventas;
+        pm.porCalidad[calidad - 1].importe += importe;
       }
     } catch {
       errores++;
@@ -307,6 +333,21 @@ export async function obtenerHistorial(
       volumenTotalMercados:
         a || errores === 0
           ? Math.round(CIUDADES_MERCADO.reduce((sum, c) => sum + (a?.porMercado.get(c) ?? 0), 0) * 10) / 10
+          : null,
+      precioMedioPorMercado:
+        a || errores === 0
+          ? CIUDADES_MERCADO.map((ciudad) => {
+              const pm = a?.precioPorMercado.get(ciudad);
+              return {
+                ciudad,
+                precioMedio: pm && pm.ventas > 0 ? Math.round(pm.importe / pm.ventas) : null,
+                precioMedioPorCalidad: [0, 1, 2, 3, 4].map((i) =>
+                  pm && pm.porCalidad[i].ventas > 0
+                    ? Math.round(pm.porCalidad[i].importe / pm.porCalidad[i].ventas)
+                    : null,
+                ),
+              };
+            })
           : null,
     });
   }

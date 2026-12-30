@@ -48,7 +48,8 @@ type Resultado = {
   materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; artefacto?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null }[];
   costeMateriales?: number; costeUnidad: number; tarifaEstacion: number; plataReceta?: number; cantidadCraft?: number;
   venta: {
-    ciudad: string; precio: number; edadHoras: number | null; impuesto?: number; setup?: number;
+    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean;
+    edadHoras: number | null; impuesto?: number; setup?: number;
     ingresoNeto: number; modo?: string; esBlackMarket?: boolean;
     calidadEsperada?: {
       puntos: number; precioNormal: number;
@@ -277,7 +278,7 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
     <div className="muted">
       Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
       Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
-      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
+      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>}{r.venta.precioAjustado && <> · precio capado al medio real{r.venta.precioOriginal ? <> (orden a {fmt(r.venta.precioOriginal)})</> : null}</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
       {r.venta.impuesto !== undefined && <> tras impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
       {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día entre todos los mercados</>} · media 7 días, todas las calidades</>}<br />
       {r.venta.calidadEsperada && (

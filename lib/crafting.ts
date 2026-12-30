@@ -121,7 +121,9 @@ export type CalidadVenta = {
 export type OpcionVenta = {
   modo: ModoVenta;
   ciudad: string;
-  precio: number;
+  precio: number; // precio usado (puede ir capado, ver precioOriginal)
+  precioOriginal?: number; // precio AODP sin capar, si difiere del usado
+  precioAjustado?: boolean; // capado por anti-atípicos o contra el historial
   fechaPrecio: string | null;
   edadHoras: number | null;
   impuesto: number; // 0.04 premium / 0.08 sin premium
@@ -610,7 +612,14 @@ export function edadHoras(fecha: string | null, ahora: Date): number | null {
   return Math.max(0, (ahora.getTime() - t) / 3_600_000);
 }
 
-type Candidato = { ciudad: string; precio: number; fecha: string | null; edad: number | null };
+type Candidato = {
+  ciudad: string;
+  precio: number; // precio usado (capado si era atípico de venta)
+  precioOriginal: number; // precio AODP tal cual
+  capado: boolean;
+  fecha: string | null;
+  edad: number | null;
+};
 
 function mediana(valores: number[]): number {
   const ordenados = [...valores].sort((a, b) => a - b);
@@ -621,8 +630,15 @@ function mediana(valores: number[]): number {
 /**
  * Elige el mejor precio entre ciudades descartando precios viejos y
  * atípicos extremos (órdenes troll de 1 plata o de 999M): con ≥3 ciudades,
- * fuera lo que esté por debajo del 20% de la mediana (compra) o por encima
- * del triple de la mediana (venta).
+ * en compra fuera lo que esté por debajo del 20% de la mediana. En venta
+ * NO se excluye la ciudad cara: se capa su precio al triple de la mediana
+ * y se marca capado. Excluirla castigaba precios altos legítimos de
+ * mercados con demanda real (guiso de cabra T4 en Lymhurst a 2.499, con
+ * 1.150 ventas/día, quedaba fuera por superar 3× la mediana de 786 y la
+ * app vendía en Caerleon a 1.499 con 33 ventas/día). El cap provisional
+ * lo revisa después ajustarVentaAHistorico contra el precio medio real
+ * de ese mercado: si el precio original es legítimo lo restaura, y si es
+ * una orden troll (zapatos de espectro a 14M) lo capa al medio real.
  */
 function candidatosPrecio(
   precios: PrecioCiudad[] | undefined,
@@ -645,18 +661,21 @@ function candidatosPrecio(
     if (!precio || precio <= 0) continue;
     const edad = edadHoras(fecha, ahora);
     if (edadMaxHoras != null && edadMaxHoras > 0 && (edad == null || edad > edadMaxHoras)) continue;
-    candidatos.push({ ciudad: p.ciudad, precio, fecha, edad });
+    candidatos.push({ ciudad: p.ciudad, precio, precioOriginal: precio, capado: false, fecha, edad });
   }
-  let filtrados = candidatos;
   if (candidatos.length >= 3) {
     const med = mediana(candidatos.map((c) => c.precio));
-    filtrados =
-      tipo === "compra"
-        ? candidatos.filter((c) => c.precio >= 0.2 * med)
-        : candidatos.filter((c) => c.precio <= 3 * med);
-    if (filtrados.length === 0) filtrados = candidatos;
+    if (tipo === "compra") {
+      const filtrados = candidatos.filter((c) => c.precio >= 0.2 * med);
+      return filtrados.length ? filtrados : candidatos;
+    }
+    // Venta: capar al triple de la mediana en vez de excluir la ciudad.
+    const tope = 3 * med;
+    return candidatos.map((c) =>
+      c.precio > tope ? { ...c, precio: tope, capado: true } : c,
+    );
   }
-  return filtrados;
+  return candidatos;
 }
 
 function mejorPrecio(
@@ -747,6 +766,8 @@ export function calcularCraft(
           modo,
           ciudad: c.ciudad,
           precio: c.precio,
+          precioOriginal: c.capado ? c.precioOriginal : undefined,
+          precioAjustado: c.capado || undefined,
           fechaPrecio: c.fecha,
           edadHoras: c.edad,
           impuesto,
@@ -757,16 +778,20 @@ export function calcularCraft(
         }
       : null;
   const opcionEsperada = (ciudad: string, modo: ModoVenta): OpcionVenta | null => {
-    const lista = precios.get(item.id) ?? [];
     let precioPrevio = 0;
     const calidades: CalidadVenta[] = [1, 2, 3, 4, 5].map((q) => {
-      const p = lista.find((x) => x.ciudad === ciudad && (x.calidad ?? 1) === q);
-      const precioBruto = p ? (modo === "orden" ? p.ventaMin : p.compraMax) : 0;
-      const fecha = p ? (modo === "orden" ? p.ventaFecha : p.compraFecha) : null;
-      const edad = edadHoras(fecha, ahora);
-      const fresco =
-        precioBruto > 0 && (edadMax == null || edadMax <= 0 || (edad != null && edad <= edadMax));
-      const precio = fresco ? Math.max(precioBruto, precioPrevio) : precioPrevio;
+      // Candidato ya filtrado por antigüedad y con el cap anti-atípicos
+      // (3× mediana entre ciudades de esa calidad) aplicado.
+      const cand = candidatosPrecio(
+        precios.get(item.id),
+        modo === "orden" ? "ventaOrden" : "ventaInstantanea",
+        edadMax,
+        ahora,
+        q,
+      ).find((c) => c.ciudad === ciudad);
+      const precioBruto = cand?.precioOriginal ?? 0;
+      const fresco = cand !== undefined;
+      const precio = fresco ? Math.max(cand.precio, precioPrevio) : precioPrevio;
       precioPrevio = precio;
       return {
         calidad: q,
@@ -776,20 +801,29 @@ export function calcularCraft(
         probabilidadSinFoco: probsSin[q - 1],
         precio,
         precioOriginal: fresco ? precioBruto : null,
-        fechaPrecio: fresco ? fecha : null,
-        edadHoras: fresco ? edad : null,
+        fechaPrecio: fresco ? cand.fecha : null,
+        edadHoras: fresco ? cand.edad : null,
         ingresoNeto: precio * factorNeto(modo),
         estimado: !fresco || precio !== precioBruto,
+        precioAjustado: cand?.capado || undefined,
       };
     });
     if (calidades[0].precioOriginal == null) return null; // sin Normal fresco no hay vía
     const esperado = (probs: number[]) =>
       calidades.reduce((sum, c, i) => sum + probs[i] * c.precio, 0);
     const precioEsperado = esperado(probsPrincipal);
+    const algunaCapada = calidades.some((c) => c.precioAjustado);
     return {
       modo,
       ciudad,
       precio: precioEsperado,
+      precioOriginal: algunaCapada
+        ? calidades.reduce(
+            (sum, c, i) => sum + probsPrincipal[i] * (c.precioOriginal ?? c.precio),
+            0,
+          )
+        : undefined,
+      precioAjustado: algunaCapada || undefined,
       fechaPrecio: calidades[0].fechaPrecio,
       edadHoras: calidades[0].edadHoras,
       impuesto,
@@ -807,35 +841,45 @@ export function calcularCraft(
       },
     };
   };
-  let opcionCiudad: OpcionVenta | null;
+  // Se guardan las dos mejores ciudades además del Black Market: tras
+  // contrastar con el historial, la ganadora puede quedar capada por
+  // debajo de la segunda ciudad y hay que poder cambiar a ella (la
+  // alternativa que se muestra es la segunda mejor vía en conjunto).
+  let opcionesCiudad: OpcionVenta[] = [];
   let opcionBM: OpcionVenta | null;
   if (conCalidad) {
-    // Ciudades elegibles: las que pasan el filtro anti-atípicos en
-    // calidad Normal; entre ellas gana el mayor precio esperado.
+    // Ciudades con precio fresco en calidad Normal (el anti-atípicos
+    // capa, no excluye); entre ellas gana el mayor precio esperado.
     const ciudades =
       modoVenta === "instantanea"
         ? []
         : candidatosPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora).map((c) => c.ciudad);
-    opcionCiudad =
-      ciudades
-        .map((ciudad) => opcionEsperada(ciudad, "orden"))
-        .filter((o): o is OpcionVenta => o !== null)
-        .sort((a, b) => b.ingresoNeto - a.ingresoNeto)[0] ?? null;
+    opcionesCiudad = ciudades
+      .map((ciudad) => opcionEsperada(ciudad, "orden"))
+      .filter((o): o is OpcionVenta => o !== null)
+      .sort((a, b) => b.ingresoNeto - a.ingresoNeto)
+      .slice(0, 2);
     opcionBM =
       candidatosPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora).length > 0
         ? opcionEsperada("Black Market", "instantanea")
         : null;
   } else {
-    opcionCiudad =
+    opcionesCiudad =
       modoVenta === "instantanea"
-        ? null
-        : opcionDe(mejorPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora), "orden");
+        ? []
+        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadMax, ahora)
+            .sort((a, b) => b.precio - a.precio)
+            .slice(0, 2)
+            .map((c) => opcionDe(c, "orden"))
+            .filter((o): o is OpcionVenta => o !== null);
     opcionBM = opcionDe(
       mejorPrecio(precios.get(item.id), "ventaInstantanea", edadMax, ahora),
       "instantanea",
     );
   }
-  const opcionesVenta = [opcionCiudad, opcionBM].filter((o): o is OpcionVenta => o !== null);
+  const opcionesVenta = [...opcionesCiudad, opcionBM].filter(
+    (o): o is OpcionVenta => o !== null,
+  );
   if (opcionesVenta.length === 0) {
     return { ok: false, motivo: `sin precio de venta (${modoVenta}) para ${item.id}` };
   }
@@ -1012,23 +1056,37 @@ export function parsearBonoDiarioHtml(html: string, servidor: string): BonoDiari
   return bonos.slice(0, 2);
 }
 
+export type PrecioMedioMercado = {
+  ciudad: string;
+  precioMedio: number | null;
+  precioMedioPorCalidad: (number | null)[];
+};
+
 /**
  * Anti-troll de precio de venta: una única orden absurda en una ciudad
- * sin competencia (p. ej. 14M por unas botas T7.2) no es un precio real,
- * y lo mismo vale para una orden de compra disparada en el Black Market.
- * Si el precio de una vía supera 2,5× el precio medio al que el objeto
- * se ha vendido de verdad en los últimos 7 días (historial AODP, todas
- * las calidades y mercados, BM incluido), esa vía se recalcula con el
- * precio medio. Con calidad esperada el capado es por calidad, contra
- * el precio medio de esa calidad (o el general si esa calidad no tiene
- * ventas registradas), y el precio esperado se recalcula. Tras capar,
- * si la vía alternativa pasa a dar más ingreso neto, se cambia a ella.
+ * sin competencia (p. ej. 14M por unos zapatos de espectro T4) no es un
+ * precio real, y lo mismo vale para una orden de compra disparada en el
+ * Black Market. Si el precio de una vía supera 2,5× el precio medio al
+ * que el objeto se ha vendido de verdad en los últimos 7 días en ESE
+ * mercado (historial AODP; sin ventas en ese mercado, la media global),
+ * esa vía se recalcula con el precio medio de referencia. La referencia
+ * por mercado importa: hay mercados legítimamente caros (guiso de cabra
+ * en Lymhurst, media real 3.694 frente a 988 global) y caparlos contra
+ * la media global los desplomaba. Con calidad esperada el capado es por
+ * calidad, contra el precio medio de esa calidad en ese mercado (con
+ * caída a la media del mercado, de la calidad y global).
+ *
+ * También deshace el cap provisional anti-atípicos (3× mediana entre
+ * ciudades) cuando el historial valida el precio original: la ciudad
+ * se mantiene con su precio real. Tras capar/restaurar, si la vía
+ * alternativa pasa a dar más ingreso neto, se cambia a ella.
  */
 export function ajustarVentaAHistorico(
   resultado: ResultadoCraft,
   precioMedioHistorico: number | null,
   perfil: Perfil,
   precioMedioPorCalidad?: (number | null)[] | null,
+  precioMedioPorMercado?: PrecioMedioMercado[] | null,
 ): ResultadoCraft {
   if (!precioMedioHistorico || precioMedioHistorico <= 0) {
     // Sin ventas registradas en 7 días en ningún mercado ni calidad no
@@ -1045,31 +1103,54 @@ export function ajustarVentaAHistorico(
       avisos: [
         ...resultado.avisos,
         "Sin ventas registradas en 7 días en ningún mercado: precio de venta sin validar, beneficio teórico.",
+        ...(resultado.venta.precioAjustado
+          ? [
+              `El precio en ${resultado.venta.ciudad} estaba muy por encima del resto de mercados y se ha capado provisionalmente; sin historial no se puede validar.`,
+            ]
+          : []),
       ],
     };
   }
+  const referenciaMercado = (ciudad: string) =>
+    precioMedioPorMercado?.find((m) => m.ciudad === ciudad) ?? null;
   const capar = (opcion: OpcionVenta): { opcion: OpcionVenta; capada: boolean } => {
     const factor = 1 - opcion.impuesto - opcion.setup;
+    const mercado = referenciaMercado(opcion.ciudad);
     if (opcion.calidadEsperada) {
       let capada = false;
       let precioPrevio = 0;
       const calidades = opcion.calidadEsperada.calidades.map((c) => {
-        const referencia = precioMedioPorCalidad?.[c.calidad - 1] ?? precioMedioHistorico;
-        let precio = c.precio;
+        const referencia =
+          mercado?.precioMedioPorCalidad[c.calidad - 1] ??
+          mercado?.precioMedio ??
+          precioMedioPorCalidad?.[c.calidad - 1] ??
+          precioMedioHistorico;
+        // Precio que se querría usar: el original sin el cap provisional
+        // anti-atípicos. Si el historial de este mercado lo valida
+        // (≤2,5× su media real), se restaura; si no, se capa a la media.
+        // Sin precio propio (estimado de la calidad inferior) se sigue
+        // a la calidad anterior, ya validada/capada.
+        const deseado = c.precioOriginal ?? c.precio;
+        let precio: number;
         let ajustado = false;
-        // Solo capa si el precio propio de la calidad es el disparado;
-        // si el usado viene de la calidad inferior (sin precio propio
-        // o más barato), no hay troll que capar en esta calidad.
-        if ((c.precioOriginal ?? precio) > 2.5 * referencia && precio > 2.5 * referencia) {
+        if (c.precioOriginal == null) {
+          // Sin precio propio: vale el de la calidad inferior ya
+          // validado/capado, nunca el precio crudo heredado (que puede
+          // ser la orden troll de la calidad Normal).
+          precio = precioPrevio;
+        } else if (deseado > 2.5 * referencia) {
           precio = Math.max(referencia, precioPrevio);
-          ajustado = true;
-          capada = true;
+          ajustado = precio < deseado;
+        } else {
+          precio = Math.max(deseado, precioPrevio);
         }
+        if (ajustado) capada = true;
         precioPrevio = Math.max(precioPrevio, precio);
         return {
           ...c,
           precio,
           ingresoNeto: precio * factor,
+          estimado: c.precioOriginal == null || precio !== c.precioOriginal,
           precioAjustado: ajustado || undefined,
           precioReferenciaHistorica: referencia,
         };
@@ -1081,6 +1162,7 @@ export function ajustarVentaAHistorico(
         opcion: {
           ...opcion,
           precio: precioEsperado,
+          precioAjustado: capada || undefined,
           ingresoNeto: precioEsperado * factor,
           calidadEsperada: {
             ...opcion.calidadEsperada,
@@ -1093,16 +1175,32 @@ export function ajustarVentaAHistorico(
         capada,
       };
     }
-    return opcion.precio > 2.5 * precioMedioHistorico
-      ? {
-          opcion: {
-            ...opcion,
-            precio: precioMedioHistorico,
-            ingresoNeto: precioMedioHistorico * factor,
-          },
-          capada: true,
-        }
-      : { opcion, capada: false };
+    const referencia = mercado?.precioMedio ?? precioMedioHistorico;
+    const deseado = opcion.precioOriginal ?? opcion.precio;
+    if (deseado > 2.5 * referencia) {
+      return {
+        opcion: {
+          ...opcion,
+          precio: referencia,
+          precioOriginal: deseado,
+          precioAjustado: true,
+          ingresoNeto: referencia * factor,
+        },
+        capada: true,
+      };
+    }
+    // Precio legítimo: se restaura el original si venía capado por el
+    // anti-atípicos entre ciudades y la ciudad se mantiene.
+    return {
+      opcion: {
+        ...opcion,
+        precio: deseado,
+        precioOriginal: undefined,
+        precioAjustado: undefined,
+        ingresoNeto: deseado * factor,
+      },
+      capada: false,
+    };
   };
   const principal = capar(resultado.venta);
   const alternativa = resultado.venta.alternativa ? capar(resultado.venta.alternativa) : null;
@@ -1110,22 +1208,29 @@ export function ajustarVentaAHistorico(
   let otra = alternativa?.opcion ?? null;
   let elegidaCapada = principal.capada;
   const avisos = [...resultado.avisos];
+  const nombreVia = (o: OpcionVenta) =>
+    o.esBlackMarket ? "Black Market (venta instantánea)" : o.ciudad;
+  const avisoCapada = (o: OpcionVenta) =>
+    `Precio de venta en ${nombreVia(o)} capado a ${Math.round(o.precio).toLocaleString("es-ES")}: la orden${o.precioOriginal ? ` (${Math.round(o.precioOriginal).toLocaleString("es-ES")})` : ""} está muy por encima del precio medio real de los últimos 7 días en ese mercado, ingreso calculado con ese precio medio.`;
   if (otra && otra.ingresoNeto > elegida.ingresoNeto) {
-    // Al capar la vía ganadora, la otra pasa a ser la mejor: se cambia.
+    // Al capar la vía ganadora (o restaurar la alternativa), la otra
+    // pasa a ser la mejor: se cambia, manteniendo la ciudad solo si
+    // tras capar sigue ganando.
+    const perdedoraCapada = principal.capada;
     [elegida, otra] = [otra, elegida];
     elegidaCapada = alternativa?.capada ?? false;
+    if (perdedoraCapada) avisos.push(avisoCapada(otra));
     avisos.push(
-      `El precio de ${otra.esBlackMarket ? "Black Market" : otra.ciudad} estaba muy por encima del precio medio real de los últimos 7 días: se vende en ${elegida.esBlackMarket ? "Black Market (venta instantánea)" : elegida.ciudad}.`,
+      `Tras contrastar los precios con el historial, la mejor venta es en ${nombreVia(elegida)}.`,
     );
+    if (elegidaCapada) avisos.push(avisoCapada(elegida));
     if (elegida.esBlackMarket) {
       avisos.push(
         "La mejor venta es en el Black Market: hay que transportar el objeto a Caerleon cruzando zonas rojas (riesgo full loot) para venderlo al instante.",
       );
     }
   } else if (principal.capada) {
-    avisos.push(
-      "Precio de venta muy por encima del precio medio real de los últimos 7 días: ingreso calculado con ese precio medio.",
-    );
+    avisos.push(avisoCapada(elegida));
   }
   // Deltas por escenario: con calidad esperada, capar afecta distinto
   // con foco que sin él (la distribución cambia), y la mejor vía de
