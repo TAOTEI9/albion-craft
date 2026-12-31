@@ -386,3 +386,53 @@ button.volver-arriba {
 .favoritos-vacio { text-align: center; padding: 14px 8px 6px; }
 .favoritos-vacio-estrella { font-size: 2.1rem; color: var(--muted-2); line-height: 1; }
 .favoritos-vacio p { margin: 6px auto 0; max-width: 340px; }
+
+/* ---------- Ruta del Plan del día ---------- */
+.ruta-resumen {
+  font-weight: 800; color: var(--accent); font-size: 1.02rem;
+  overflow-wrap: anywhere; margin: 4px 0 10px;
+}
+.ruta-paradas { display: flex; flex-direction: column; }
+.ruta-flecha {
+  display: flex; align-items: center; gap: 8px;
+  margin: 2px 0 2px 31px; color: var(--muted-2); line-height: 1;
+}
+.ruta-flecha span { font-size: 1.25rem; color: var(--accent-2); }
+.ruta-flecha small { font-size: .8rem; font-variant-numeric: tabular-nums; }
+.card.ruta-parada { margin: 6px 0; padding: 14px 16px; }
+.ruta-cabecera {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px;
+  margin-bottom: 8px;
+}
+.ruta-numero {
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(234, 181, 78, .13); border: 1px solid rgba(234, 181, 78, .45);
+  color: var(--accent); font-weight: 800; font-variant-numeric: tabular-nums;
+}
+.ruta-ciudad { font-family: var(--font-display); font-size: 1.35rem; line-height: 1.1; }
+.ruta-etiquetas { display: inline-flex; flex-wrap: wrap; gap: 5px; }
+.ruta-tag {
+  border: 1px solid currentColor; border-radius: 999px;
+  padding: 1px 9px; font-size: .78rem; font-weight: 800; white-space: nowrap;
+}
+.ruta-tag.comprar { color: var(--accent); background: var(--ambar-bg); }
+.ruta-tag.craftear { color: #7ec8e3; background: rgba(126, 200, 227, .1); }
+.ruta-tag.vender { color: var(--pos); background: var(--pos-bg); }
+.ruta-subtotal { margin-left: auto; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.ruta-bloque {
+  border-left: 3px solid var(--line); padding: 5px 0 5px 12px;
+  margin: 8px 0 8px 4px; line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.ruta-bloque > strong { display: block; font-size: .92rem; margin-bottom: 2px; }
+.ruta-bloque.comprar { border-left-color: var(--accent); }
+.ruta-bloque.comprar > strong { color: var(--accent); }
+.ruta-bloque.craftear { border-left-color: #7ec8e3; }
+.ruta-bloque.craftear > strong { color: #7ec8e3; }
+.ruta-bloque.vender { border-left-color: var(--pos); }
+.ruta-bloque.vender > strong { color: var(--pos); }
+@media (max-width: 560px) {
+  .ruta-ciudad { font-size: 1.22rem; }
+  .ruta-subtotal { margin-left: 40px; }
+  .card.ruta-parada { padding: 12px; }
+}

@@ -1237,8 +1237,21 @@ type ParadaCompra = {
   subtotal: number;
   minutosDesdeAnterior: number | null;
   rojas: number;
-  acciones: string[];
+  crafteos: { nombre: string; unidades: number; origen: string }[];
+  ventas: { nombre: string; unidades: number; precio: number; blackMarket: boolean }[];
 };
+
+function etiquetaParada(p: ParadaCompra): string {
+  const partes: string[] = [];
+  if (p.lineas.length) partes.push("Comprar");
+  if (p.crafteos.length) partes.push("craftear");
+  if (p.ventas.length) partes.push("vender");
+  if (!partes.length) return "Parada";
+  const texto = partes.join(" + ");
+  return partes.length === 1 && partes[0] === "Comprar"
+    ? "Solo comprar"
+    : texto.charAt(0).toUpperCase() + texto.slice(1);
+}
 
 function PlanDia({ perfil }: { perfil: Perfil }) {
   const [plata, setPlata] = useState(perfil.capital);
@@ -1415,25 +1428,33 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
         }
       }
       const ciudadVenta = (c: string) => (c === "Black Market" ? "Caerleon" : c);
-      const acciones = new Map<string, string[]>();
-      const anadirAccion = (ciudad: string, texto: string) => {
-        if (!acciones.has(ciudad)) acciones.set(ciudad, []);
-        if (!acciones.get(ciudad)!.includes(texto)) acciones.get(ciudad)!.push(texto);
-      };
+      const crafteosPorCiudad = new Map<string, ParadaCompra["crafteos"]>();
+      const ventasPorCiudad = new Map<string, ParadaCompra["ventas"]>();
       const precedencias: [string, string][] = [];
       for (const i of finales) {
         const nombre = `${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""}`;
-        for (const l of i.lineas) {
-          anadirAccion(l.ciudad, `Comprar para ${nombre}`);
-          if (l.ciudad !== i.r.ciudadCrafteo) precedencias.push([l.ciudad, i.r.ciudadCrafteo]);
+        const ciudadesMateriales = [...new Set(i.lineas.map((l) => l.ciudad))];
+        for (const ciudad of ciudadesMateriales) {
+          if (ciudad !== i.r.ciudadCrafteo) precedencias.push([ciudad, i.r.ciudadCrafteo]);
         }
-        anadirAccion(i.r.ciudadCrafteo, `Craftear ${fmt(i.unidades)}× ${nombre}`);
+        const compraAqui = ciudadesMateriales.includes(i.r.ciudadCrafteo);
+        const compraAntes = ciudadesMateriales.some((c) => c !== i.r.ciudadCrafteo);
+        const origen = compraAqui && compraAntes
+          ? "con lo comprado aquí y antes"
+          : compraAntes ? "con lo comprado antes" : "con lo comprado aquí";
+        if (!crafteosPorCiudad.has(i.r.ciudadCrafteo)) crafteosPorCiudad.set(i.r.ciudadCrafteo, []);
+        crafteosPorCiudad.get(i.r.ciudadCrafteo)!.push({ nombre, unidades: i.unidades, origen });
         for (const x of i.reparto) {
-          anadirAccion(ciudadVenta(x.ciudad), `Vender ${fmt(x.unidades)}× ${nombre}${x.ciudad === "Black Market" ? " (Black Market)" : ""}`);
-          if (i.r.ciudadCrafteo !== ciudadVenta(x.ciudad)) precedencias.push([i.r.ciudadCrafteo, ciudadVenta(x.ciudad)]);
+          const ciudad = ciudadVenta(x.ciudad);
+          if (!ventasPorCiudad.has(ciudad)) ventasPorCiudad.set(ciudad, []);
+          ventasPorCiudad.get(ciudad)!.push({
+            nombre, unidades: x.unidades, precio: x.precio,
+            blackMarket: x.ciudad === "Black Market",
+          });
+          if (i.r.ciudadCrafteo !== ciudad) precedencias.push([i.r.ciudadCrafteo, ciudad]);
         }
       }
-      const paradasCiudades = [...new Set([...porCiudad.keys(), ...acciones.keys()])];
+      const paradasCiudades = [...new Set([...porCiudad.keys(), ...crafteosPorCiudad.keys(), ...ventasPorCiudad.keys()])];
       const tiempo = async (desde: string, hasta: string) => {
         if (desde === hasta) return { minutos: 0, rojas: 0 };
         try {
@@ -1476,7 +1497,8 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
           subtotal: lineas.reduce((s, l) => s + l.subtotal, 0),
           minutosDesdeAnterior: tramo ? tramo.minutos : null,
           rojas: tramo?.rojas ?? 0,
-          acciones: acciones.get(ciudad) ?? [],
+          crafteos: crafteosPorCiudad.get(ciudad) ?? [],
+          ventas: ventasPorCiudad.get(ciudad) ?? [],
         });
         anterior = ciudad;
       }
@@ -1508,11 +1530,12 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       `Ruta (empieza en ${base}):`,
     ];
     paradas.forEach((p, idx) => {
-      txt.push(`${idx + 1}. ${p.ciudad}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija)"}${p.subtotal > 0 ? ` · subtotal ${fmt(p.subtotal)}` : ""}`);
-      for (const a of p.acciones) txt.push(`   ${a}`);
+      txt.push(`${idx + 1}. ${p.ciudad} — ${etiquetaParada(p)}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija)"}`);
       for (const l of p.lineas) {
-        txt.push(`   [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo" : ""}) = ${fmt(l.subtotal)}${l.recargoPct >= 0.01 ? ` (⚠️ cantidad grande: precio medio est. ${fmt(l.precioMedio)}, +${(l.recargoPct * 100).toFixed(0)}%${l.sugerenciaReparto ? `; ${l.sugerenciaReparto}` : ""})` : ""}`);
+        txt.push(`   🛒 COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo" : ""}) = ${fmt(l.subtotal)}${l.recargoPct >= 0.01 ? ` (⚠️ cantidad grande: precio medio est. ${fmt(l.precioMedio)}, +${(l.recargoPct * 100).toFixed(0)}%${l.sugerenciaReparto ? `; ${l.sugerenciaReparto}` : ""})` : ""}`);
       }
+      for (const c of p.crafteos) txt.push(`   🔨 CRAFTEAR ${fmt(c.unidades)}× ${c.nombre} (${c.origen})`);
+      for (const v of p.ventas) txt.push(`   💰 VENDER ${fmt(v.unidades)}× ${v.nombre} a ${fmt(v.precio)}${v.blackMarket ? " (Black Market)" : ""}`);
     });
     txt.push("", "Neto tras retorno. Confirma precios en el juego.");
     try { await navigator.clipboard.writeText(txt.join("\n")); setCopiado("✓ Copiado"); }
@@ -1565,27 +1588,60 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
             </div>
           ))}
           <h3>Ruta</h3>
-          <p className="muted pequeno">Desde <strong>{base}</strong>, una visita por ciudad: comprar → craftear → vender. Cantidades netas.{paradas.some((p) => p.lineas.some((l) => l.recargoPct >= 0.01)) && <> Precio medio estimado según cantidad frente a ventas/día: al comprar mucho, el precio sube.</>}</p>
+          <p className="ruta-resumen">{(paradas[0]?.ciudad === base ? paradas.map((p) => p.ciudad) : [base, ...paradas.map((p) => p.ciudad)]).join(" → ")}</p>
+          <div className="ruta-paradas">
           {paradas.map((p, idx) => (
-            <div className="card" key={p.ciudad}>
-              <div className="row">
-                <strong>{idx + 1}. {p.ciudad}</strong>
-                <span className="muted">
-                  {p.minutosDesdeAnterior !== null
-                    ? p.minutosDesdeAnterior === 0 ? "estás aquí" : `~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? ` · ${p.rojas} rojas` : ""}`
-                    : "sin ruta fija"}
-                  {" · "}<strong className="dorado">{fmt(p.subtotal)}</strong>
-                </span>
-              </div>
-              {p.acciones.length > 0 && <div className="muted pequeno">{p.acciones.join(" · ")}</div>}
-              {p.lineas.map((l) => (
-                <div className="muted" key={l.id}>
-                  <strong className="dorado">A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}) = {fmt(l.subtotal)}
-                  {l.recargoPct >= 0.01 && <> · <span className="alerta-inline">⚠️ cantidad grande: precio medio est. {fmt(l.precioMedio)} (+{(l.recargoPct * 100).toFixed(0)}%)</span>{l.sugerenciaReparto && <span className="pequeno"> · {l.sugerenciaReparto}</span>}</>}
+            <div className="ruta-tramo" key={p.ciudad}>
+              {idx > 0 || p.ciudad !== base ? (
+                <div className="ruta-flecha" aria-hidden="true">
+                  <span>↓</span>
+                  <small>{p.minutosDesdeAnterior !== null ? `~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? ` · ${p.rojas} rojas` : ""}` : "sin ruta fija"}</small>
                 </div>
-              ))}
+              ) : null}
+              <div className="card ruta-parada">
+                <div className="ruta-cabecera">
+                  <span className="ruta-numero">{idx + 1}</span>
+                  <strong className="ruta-ciudad">{p.ciudad}</strong>
+                  <span className="ruta-etiquetas">
+                    {p.lineas.length > 0 && <span className="ruta-tag comprar">{p.crafteos.length || p.ventas.length ? "Comprar" : "Solo comprar"}</span>}
+                    {p.crafteos.length > 0 && <span className="ruta-tag craftear">Craftear</span>}
+                    {p.ventas.length > 0 && <span className="ruta-tag vender">Vender</span>}
+                  </span>
+                  {p.subtotal > 0 && <strong className="dorado ruta-subtotal">{fmt(p.subtotal)}</strong>}
+                </div>
+                {p.lineas.length > 0 && (
+                  <div className="ruta-bloque comprar">
+                    <strong>🛒 Comprar aquí</strong>
+                    {p.lineas.map((l) => (
+                      <div key={l.id}>
+                        {fmt(l.compra)}× {l.nombre} <span className="muted">a {fmt(l.precio)} ({edadTxt(l.edadHoras)}) = {fmt(l.subtotal)}</span>
+                        {esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}
+                        {l.recargoPct >= 0.01 && <> · <span className="alerta-inline">⚠️ cantidad grande: precio medio est. {fmt(l.precioMedio)} (+{(l.recargoPct * 100).toFixed(0)}%)</span>{l.sugerenciaReparto && <span className="pequeno"> · {l.sugerenciaReparto}</span>}</>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {p.crafteos.length > 0 && (
+                  <div className="ruta-bloque craftear">
+                    <strong>🔨 Craftear aquí</strong>
+                    {p.crafteos.map((c) => (
+                      <div key={c.nombre}>{fmt(c.unidades)}× {c.nombre} <span className="muted">({c.origen})</span></div>
+                    ))}
+                  </div>
+                )}
+                {p.ventas.length > 0 && (
+                  <div className="ruta-bloque vender">
+                    <strong>💰 Vender aquí</strong>
+                    {p.ventas.map((v) => (
+                      <div key={v.nombre}>{fmt(v.unidades)}× {v.nombre} <span className="muted">a {fmt(v.precio)}{v.blackMarket ? " · Black Market" : ""}</span></div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           ))}
+          </div>
+          {paradas.some((p) => p.lineas.some((l) => l.recargoPct >= 0.01)) && <p className="muted pequeno">⚠️ Cantidad grande: precio medio estimado; al comprar mucho, sube.</p>}
           <div className="row">
             <button className="secundario" onClick={copiar}>{copiado.startsWith("✓") ? "✓ Copiado" : "Copiar plan"}</button>
             {copiado && !copiado.startsWith("✓") && <span className="muted">{copiado}</span>}
