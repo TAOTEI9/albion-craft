@@ -81,6 +81,16 @@ Reglas implementadas:
   comparativa, y si gana BM (`venta.esBlackMarket`) la fila avisa del
   transporte a Caerleon por zonas rojas. `modoVenta: "instantanea"`
   explícito limita a BM.
+- Viajes de compra (solo plan, no ranking): cada material lleva
+  `preciosPorCiudad` (precio en cada ciudad con precio registrado,
+  también viejos marcados). El plan elige ciudad base —la de crafteo si
+  tiene todos los precios; si no, la ciudad única más barata para todo—
+  y por cada ciudad externa calcula ahorro frente a la base y tiempo de
+  viaje ida y vuelta con el grafo de rutas (modo segura, montura normal,
+  2 min/zona; Brecilien sin ruta a montura). Marca «no compensa el
+  viaje» si el ahorro es <5% del coste en base o rinde <5.000 plata/min,
+  y ofrece «Comprar todo en [base]» recalculando lista, inversión y
+  beneficio. Resumen con ciudades, tiempo total y ahorro total.
 - Precios viejos/atípicos: para elegir venta principal y ranking se
   descartan precios más viejos que `edadMaxHoras`. El reparto manual del
   plan recibe además todos los mercados con algún precio registrado

@@ -169,6 +169,11 @@ export type MaterialCalculado = {
   edadHoras: number | null;
   costeBruto: number; // por unidad producida, antes de retorno
   costeNeto: number; // tras retorno del escenario principal (con/sin foco)
+  // Precio de compra en cada ciudad con precio registrado (también si
+  // supera la edad máxima, marcado precioViejo): el plan lo usa para
+  // comparar el ahorro de comprar fuera frente a comprar todo en la
+  // ciudad de crafteo, contando el tiempo de viaje. No afecta al ranking.
+  preciosPorCiudad: { ciudad: string; precio: number; edadHoras: number | null; precioViejo: boolean }[];
 };
 
 export type ResultadoCraft = {
@@ -796,6 +801,12 @@ export function calcularCraft(
       edadHoras: mejor.edad,
       costeBruto,
       costeNeto: material.retornable ? costeBruto * (1 - principal.retorno) : costeBruto,
+      preciosPorCiudad: candidatosPrecio(precios.get(material.id), "compra", null, ahora).map((c) => ({
+        ciudad: c.ciudad,
+        precio: c.precio,
+        edadHoras: c.edad,
+        precioViejo: edadMax != null && edadMax > 0 && (c.edad == null || c.edad > edadMax),
+      })),
     });
   }
 
