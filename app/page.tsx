@@ -154,6 +154,118 @@ function AvisoLiquidez({ r }: { r: Resultado }) {
 }
 
 // ---------------------------------------------------------------------------
+// Precios manuales (solo sesión, no se guardan ni en servidor ni en el
+// dispositivo): si el precio de la app ha variado en el juego, el jugador
+// pone el suyo y todo se recalcula con él. Se mantienen mientras no
+// cambie de objeto; al cambiar, se descartan.
+// ---------------------------------------------------------------------------
+
+type PreciosManuales = {
+  venta: Record<string, number>; // ciudad -> precio de venta manual
+  materiales: Record<string, number>; // id material -> precio manual
+};
+const SIN_MANUALES: PreciosManuales = { venta: {}, materiales: {} };
+const hayManuales = (m: PreciosManuales) =>
+  Object.keys(m.venta).length > 0 || Object.keys(m.materiales).length > 0;
+
+function aplicarPreciosManuales(r: Resultado, manual: PreciosManuales): Resultado {
+  if (!hayManuales(manual)) return r;
+  const factorNeto = (precio: number, ingresoNeto: number, impuesto?: number, setup?: number) =>
+    precio > 0 ? ingresoNeto / precio : 1 - (impuesto ?? 0) - (setup ?? 0);
+  const materiales = r.materiales.map((m) => {
+    const p = manual.materiales[m.id];
+    if (p === undefined) return m;
+    const costeBruto = m.cantidadPorUnidad * p;
+    return {
+      ...m, precioUnitario: p, costeBruto, edadHoras: null,
+      costeNeto: m.retornable !== false ? costeBruto * (1 - r.retorno) : costeBruto,
+      preciosPorCiudad: m.preciosPorCiudad?.map((x) => ({ ...x, precio: p, edadHoras: null, precioViejo: false })),
+    };
+  });
+  const deltaMateriales = materiales.reduce((s, m, i) => s + m.costeNeto - r.materiales[i].costeNeto, 0);
+  const costeUnidad = r.costeUnidad + deltaMateriales;
+  const precioVentaManual = manual.venta[r.venta.ciudad];
+  const venta = precioVentaManual === undefined ? r.venta : {
+    ...r.venta, precio: precioVentaManual, edadHoras: null,
+    precioOriginal: undefined, precioAjustado: false, precioMercadoFino: false,
+    avisoMercadoFino: false, calidadEsperada: null,
+    ingresoNeto: precioVentaManual * factorNeto(r.venta.precio, r.venta.ingresoNeto, r.venta.impuesto, r.venta.setup),
+  };
+  const mercadosVenta = r.mercadosVenta?.map((m) => {
+    const p = manual.venta[m.ciudad];
+    if (p === undefined) return m;
+    return {
+      ...m, precio: p, edadHoras: null, precioOriginal: undefined,
+      precioAjustado: false, precioMercadoFino: false, precioViejo: false,
+      conCalidadEsperada: false,
+      ingresoNeto: p * factorNeto(m.precio, m.ingresoNeto, m.impuesto, m.setup),
+    };
+  });
+  const beneficioUnidad = venta.ingresoNeto - costeUnidad;
+  const encantar = r.encantar ? (() => {
+    const vias = r.encantar!.vias.map((v) => {
+      const mats = v.materiales.map((m) => {
+        const p = manual.materiales[m.id];
+        if (p === undefined) return m;
+        const costeBruto = m.cantidadPorUnidad * p;
+        return {
+          ...m, precioUnitario: p, costeBruto, edadHoras: null,
+          costeNeto: m.retornable !== false ? costeBruto * (1 - v.retorno) : costeBruto,
+          preciosPorCiudad: m.preciosPorCiudad?.map((x) => ({ ...x, precio: p, edadHoras: null, precioViejo: false })),
+        };
+      });
+      const delta = mats.reduce((s, m, i) => s + m.costeNeto - v.materiales[i].costeNeto, 0);
+      const coste = v.costeUnidad + delta;
+      return { ...v, materiales: mats, costeUnidad: coste, beneficioUnidad: venta.ingresoNeto - coste };
+    });
+    const mejor = vias.reduce((a, b) => (b.costeUnidad < a.costeUnidad ? b : a));
+    const mejorEncantar = vias.filter((v) => v.tipo !== "directa")
+      .reduce<ViaEncantar | null>((a, b) => (!a || b.costeUnidad < a.costeUnidad ? b : a), null);
+    return {
+      ...r.encantar!, vias, mejorTipo: mejor.tipo,
+      diferencia: mejorEncantar ? vias[0].costeUnidad - mejorEncantar.costeUnidad : 0,
+    };
+  })() : r.encantar;
+  return {
+    ...r, materiales, venta, mercadosVenta, encantar, costeUnidad,
+    costeMateriales: r.costeMateriales !== undefined ? r.costeMateriales + deltaMateriales : undefined,
+    beneficioUnidad,
+    roi: costeUnidad > 0 ? beneficioUnidad / costeUnidad : 0,
+    potencialDiario: beneficioUnidad * r.unidadesPotenciales,
+    plataPorFoco: r.plataPorFoco !== null && r.focoReal > 0
+      ? r.plataPorFoco + (beneficioUnidad - r.beneficioUnidad) / r.focoReal
+      : r.plataPorFoco,
+  };
+}
+
+// Editor de un precio: vacío = precio de la app (se ve como placeholder);
+// al teclear pasa a manual, con marca y botón para volver al de la app.
+function EditorPrecio({ precioApp, manual, etiqueta, alCambiar }: {
+  precioApp: number; manual: number | undefined; etiqueta: string;
+  alCambiar: (precio: number | null) => void;
+}) {
+  return (
+    <span className="editor-precio">
+      <input type="number" min={1} inputMode="numeric" aria-label={etiqueta}
+        title={`${etiqueta}: vacío usa el precio de la app (${fmt(precioApp)})`}
+        placeholder={fmt(precioApp)} value={manual ?? ""}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => {
+          const v = Math.floor(Number(e.target.value));
+          alCambiar(Number.isFinite(v) && v > 0 ? v : null);
+        }} />
+      {manual !== undefined && (
+        <>
+          <span className="marca-manual">manual</span>
+          <button type="button" className="volver-app" title="Volver al precio de la app"
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); alCambiar(null); }}>↩ app</button>
+        </>
+      )}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Plan de crafteo + lista de compra (solo sesión, no se guarda nada)
 // ---------------------------------------------------------------------------
 
@@ -264,7 +376,20 @@ function calcularPlan(r: Resultado, unidadesPedidas: number, ciudadBase: string 
   };
 }
 
-function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil }) {
+function PlanCrafteo({ r: rOriginal, perfil, manual, alCambiarManual }: {
+  r: Resultado; perfil: Perfil; manual: PreciosManuales;
+  alCambiarManual: (m: PreciosManuales) => void;
+}) {
+  const ponerPrecioVenta = (ciudad: string, precio: number | null) => {
+    const venta = { ...manual.venta };
+    if (precio === null) delete venta[ciudad]; else venta[ciudad] = precio;
+    alCambiarManual({ ...manual, venta });
+  };
+  const ponerPrecioMaterial = (id: string, precio: number | null) => {
+    const materiales = { ...manual.materiales };
+    if (precio === null) delete materiales[id]; else materiales[id] = precio;
+    alCambiarManual({ ...manual, materiales });
+  };
   // Vía de producción: craftear encantado directo o craftear la versión
   // anterior/.0 y encantar con runas/almas/reliquias. Por defecto la
   // más barata según la comparativa; el usuario puede cambiarla.
@@ -417,17 +542,17 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
     const lineasTxt: string[] = [
       `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
       ...(via && via.tipo !== "directa" ? [`Vía: ${via.etiqueta} (encantar, sin retorno)`] : []),
-      `Craftear: ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%${notaSinBonoCiudad(r)}) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (esperado según calidad al craftear, estimación)" : ""}`,
+      `Craftear: ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%${notaSinBonoCiudad(r)}) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${manual.venta[r.venta.ciudad] !== undefined ? " (manual)" : ""}${r.venta.calidadEsperada ? " (esperado según calidad al craftear, estimación)" : ""}`,
       `Reparto (${fmt(sumaReparto)} de ${fmt(plan.unidades)} ud):`,
       ...filasReparto.filter((f) => f.cantidad > 0).map((f) =>
-        `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"} (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioViejo ? ", ⚠️ precio viejo: confírmalo en el juego" : ""}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""}) = ${fmt(f.ingresos)} netos${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
+        `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"}${manual.venta[f.ciudad] !== undefined ? " (manual)" : ` (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioViejo ? ", ⚠️ precio viejo: confírmalo en el juego" : ""}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""})`} = ${fmt(f.ingresos)} netos${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
       "",
       `Compra neta (retorno ${(r.retorno * 100).toFixed(1)}% en ${r.ciudadCrafteo}${r.esEspecialidad ? " (especialidad)" : ""}${perfil.usarFoco ? " con foco" : " sin foco"}${r.bonus.diario > 0 ? ` y bono diario +${r.bonus.diario}%` : ""}:`,
     ];
     for (const [ciudad, ls] of porCiudad) {
       lineasTxt.push(`— ${ciudad}:`);
       for (const l of ls) lineasTxt.push(
-        `  [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo: confírmalo en el juego, la orden puede ya no estar" : ""}) = ${fmt(l.subtotal)}` +
+        `  [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)}${manual.materiales[l.id] !== undefined ? " (manual)" : ` (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo: confírmalo en el juego, la orden puede ya no estar" : ""})`} = ${fmt(l.subtotal)}` +
         (l.retornable
           ? ` (necesita ${fmt(l.bruta)} en total, retorno esperado ${fmt(l.retornoEsperado)})`
           : ` (sin retorno${l.artefacto ? ", artefacto" : ""})`),
@@ -496,7 +621,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
       ) : (
         <>
           <p className="muted">
-            <strong>{fmt(plan.unidades)} ud</strong>{plan.porCrafteo > 1 && <> ({fmt(plan.crafteos)}×{plan.porCrafteo})</>} · craftear: <strong>{r.ciudadCrafteo}</strong> (retorno {(r.retorno * 100).toFixed(1)}%{notaSinBonoCiudad(r)}) · vender: <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)})
+            <strong>{fmt(plan.unidades)} ud</strong>{plan.porCrafteo > 1 && <> ({fmt(plan.crafteos)}×{plan.porCrafteo})</>} · craftear: <strong>{r.ciudadCrafteo}</strong> (retorno {(r.retorno * 100).toFixed(1)}%{notaSinBonoCiudad(r)}) · vender: <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)}{manual.venta[r.venta.ciudad] !== undefined ? <> <span className="marca-manual">manual</span></> : <> ({edadTxt(r.venta.edadHoras)})</>}
           </p>
           <div className="cifras">
             <span className={`principal ${beneficioReparto >= 0 ? "cifra-pos" : "cifra-neg"}`}><small>Beneficio</small><strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{beneficioReparto >= 0 ? "+" : ""}{fmt(beneficioReparto)}</strong></span>
@@ -520,7 +645,10 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
                 {f.ciudad === r.venta.ciudad && <> · mejor</>}<br />
                 {f.opcion ? (
                   <span className="muted">
-                    {fmt(f.opcion.precio)} ({edadTxt(f.opcion.edadHoras)}) · neto {fmt(f.opcion.ingresoNeto)}/ud · {f.volumen !== null ? fmt(f.volumen) : "?"}/día
+                    <EditorPrecio precioApp={f.opcion.precio} manual={manual.venta[f.ciudad]}
+                      etiqueta={`Precio de venta manual en ${f.ciudad}`}
+                      alCambiar={(p) => ponerPrecioVenta(f.ciudad, p)} />
+                    {manual.venta[f.ciudad] === undefined && <> ({edadTxt(f.opcion.edadHoras)})</>} · neto {fmt(f.opcion.ingresoNeto)}/ud · {f.volumen !== null ? fmt(f.volumen) : "?"}/día
                     {f.opcion.precioViejo && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}
                     {(f.opcion.precioMercadoFino || f.opcion.precioAjustado) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
                     {f.cantidad > 0 && <> · {fmt(f.ingresos)}{f.dias !== null ? <> · ~{f.dias.toFixed(1)} días</> : <> · sin volumen</>}</>}
@@ -558,14 +686,17 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
               <div className="row"><strong>{ciudad}</strong>
                 <span className="dorado"><strong>subtotal {fmt(ls.reduce((s, l) => s + l.subtotal, 0))}</strong></span></div>
               {ls.map((l) => (
-                <label className="compra" key={l.id}>
+                <div className="compra" key={l.id}>
                   <input type="checkbox" checked={Boolean(marcadas[l.id])}
                     onChange={(e) => setMarcadas({ ...marcadas, [l.id]: e.target.checked })} />
                   <IconoObjeto id={l.id} nombre={l.nombre} tam={34} />
                   <span className={marcadas[l.id] ? "comprado" : ""}>
                     <span className="material-cantidad">{fmt(l.compra)}×</span> <strong className="material-nombre">{l.nombre}</strong>
                     <span className="material-ciudad">📍 {ciudad}</span>
-                    <br /><span className="muted">a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}) = <strong className="dorado">{fmt(l.subtotal)}</strong></span>
+                    <br /><span className="muted">a <EditorPrecio precioApp={l.precio} manual={manual.materiales[l.id]}
+                      etiqueta={`Precio manual de ${l.nombre}`}
+                      alCambiar={(p) => ponerPrecioMaterial(l.id, p)} />
+                      {manual.materiales[l.id] === undefined && <> ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>})</>} = <strong className="dorado">{fmt(l.subtotal)}</strong></span>
                     {l.recargoPct >= 0.01 && <> · <span className="alerta-inline">⚠️ cantidad grande: precio medio est. {fmt(l.precioMedio)} (+{(l.recargoPct * 100).toFixed(0)}%)</span></>}
                     <br /><span className="muted">
                       {l.retornable
@@ -574,7 +705,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
                       {l.recargoPct >= 0.05 && l.volumenDiario !== null && <> · es {fmt(l.compra / Math.max(1, l.volumenDiario) * 100)}% de las ventas/día ahí{l.sugerenciaReparto && <>: {l.sugerenciaReparto}</>}</>}
                     </span>
                   </span>
-                </label>
+                </div>
               ))}
             </div>
           ))}
@@ -608,14 +739,22 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
 }
 
 
-function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
+function DetalleResultado({ r: rBase, perfil, esFavorito, alAlternarFavorito }: {
   r: Resultado; perfil: Perfil; esFavorito?: boolean; alAlternarFavorito?: () => void;
 }) {
+  // Precios manuales de este objeto: se mantienen al refrescar precios,
+  // se descartan al cambiar de objeto y no se guardan en ningún sitio.
+  const [manual, setManual] = useState<PreciosManuales>(SIN_MANUALES);
+  useEffect(() => { setManual(SIN_MANUALES); }, [rBase.id]);
+  const r = aplicarPreciosManuales(rBase, manual);
   const [planAbierto, setPlanAbierto] = useState(false);
   // Comparativa de encantar: viene en el buscador; desde el top se pide
   // al abrir el detalle (solo equipo .1-.3; a .4 no se puede encantar).
   const [encantarFetch, setEncantarFetch] = useState<ComparativaEncantar | null>(null);
-  const encantar = r.encantar ?? encantarFetch;
+  const encantarCrudo = rBase.encantar ?? encantarFetch;
+  const encantar = encantarCrudo
+    ? aplicarPreciosManuales({ ...rBase, encantar: encantarCrudo }, manual).encantar
+    : null;
   const esEquipoEncantable = r.enchant >= 1 && r.enchant <= 3 && r.categoria !== "food" && r.categoria !== "potion";
   useEffect(() => {
     setEncantarFetch(null);
@@ -649,7 +788,14 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
       </div>
       <p className="muted">
         Craftear: <strong>{r.ciudadCrafteo}</strong>{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}%{notaSinBonoCiudad(r)}<br />
-        Vender: <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}) · neto {fmt(r.venta.ingresoNeto)}/ud
+        Vender: <strong>{etiquetaVenta(r.venta)}</strong> a <EditorPrecio precioApp={rBase.venta.precio}
+          manual={manual.venta[r.venta.ciudad]} etiqueta={`Precio de venta manual en ${r.venta.ciudad}`}
+          alCambiar={(p) => {
+            const venta = { ...manual.venta };
+            if (p === null) delete venta[r.venta.ciudad]; else venta[r.venta.ciudad] = p;
+            setManual({ ...manual, venta });
+          }} />
+        {manual.venta[r.venta.ciudad] === undefined && <> ({edadTxt(r.venta.edadHoras)})</>} · neto {fmt(r.venta.ingresoNeto)}/ud
         {(r.venta.precioMercadoFino || r.venta.avisoMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
         {r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día ahí{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día total</>}</>}
         <br />Potencial {fmt(r.unidadesPotenciales)} ud/día (limita {r.factorLimitante})
@@ -712,10 +858,19 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
           {encantar.aviso && <div className="aviso">⚠️ {encantar.aviso}</div>}
         </div>
       )}
+      {hayManuales(manual) && (
+        <p className="muted pequeno">
+          Precios <span className="marca-manual">manual</span> en uso.{" "}
+          <button type="button" className="volver-app" onClick={() => setManual(SIN_MANUALES)}>
+            Volver a los precios de la app
+          </button>
+        </p>
+      )}
       <button className="secundario" onClick={() => setPlanAbierto(!planAbierto)}>
         {planAbierto ? "Cerrar plan" : "Plan y lista de compra"}
       </button>
-      {planAbierto && <PlanCrafteo r={encantar ? { ...r, encantar } : r} perfil={perfil} />}
+      {planAbierto && <PlanCrafteo r={encantar ? { ...r, encantar } : r} perfil={perfil}
+        manual={manual} alCambiarManual={setManual} />}
     </div>
   );
 }
