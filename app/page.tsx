@@ -175,11 +175,52 @@ type LineaCompra = {
   id: string; nombre: string; ciudad: string; precio: number; edadHoras: number | null;
   bruta: number; retornoEsperado: number; compra: number; subtotal: number;
   retornable: boolean; artefacto: boolean;
+  // Impacto en precio al comprar mucho: AODP no da profundidad de
+  // órdenes, así que se estima el precio medio según qué fracción del
+  // volumen diario del mercado te llevas de golpe.
+  precioMedio: number; recargoPct: number; volumenDiario: number | null;
+  sugerenciaReparto: string | null;
 };
+
+// Recargo medio estimado sobre el precio marcado al comprar `cantidad`
+// en un mercado que vende `volumenDiario`/día: hasta el 10% del volumen
+// no se nota; llevarte un día entero de ventas encarece ~18% de media
+// (las primeras salen al precio marcado, las últimas mucho más caras),
+// y cantidades de varios días tienden a ~35-45%. Es una estimación
+// prudente, no un dato: la profundidad real de órdenes no se publica.
+function recargoPorCantidad(cantidad: number, volumenDiario: number | null): number {
+  if (!volumenDiario || volumenDiario <= 0 || cantidad <= 0) return 0;
+  const ratio = cantidad / volumenDiario;
+  if (ratio <= 0.1) return 0;
+  return Math.min(0.45, 0.45 * ((ratio - 0.1) / (ratio + 1.4)));
+}
+
+type VolumenesMaterial = Record<string, Record<string, number>>;
+const cacheVolumenes = new Map<string, VolumenesMaterial>();
+function useVolumenesMateriales(ids: string[], servidor: Perfil["servidor"]): VolumenesMaterial {
+  const clave = `${servidor}:${[...new Set(ids)].sort().join(",")}`;
+  const [volumenes, setVolumenes] = useState<VolumenesMaterial>(() => cacheVolumenes.get(clave) ?? {});
+  useEffect(() => {
+    if (!ids.length) return;
+    const guardado = cacheVolumenes.get(clave);
+    if (guardado) { setVolumenes(guardado); return; }
+    let vivo = true;
+    fetch("/api/volumen", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ servidor, ids: [...new Set(ids)] }),
+    }).then((r) => r.json()).then((d) => {
+      if (vivo && d?.ok && d.volumenes) { cacheVolumenes.set(clave, d.volumenes); setVolumenes(d.volumenes); }
+    }).catch(() => { /* sin volumen, sin recargo estimado */ });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clave]);
+  return volumenes;
+}
 
 const CIUDADES_COMPRA = ["Bridgewatch", "Fort Sterling", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien"];
 
-function calcularPlan(r: Resultado, unidadesPedidas: number, ciudadBase: string | null = null) {
+function calcularPlan(r: Resultado, unidadesPedidas: number, ciudadBase: string | null = null,
+  impacto?: { volumenes?: VolumenesMaterial; factores?: Map<string, number> }) {
   const porCrafteo = Math.max(1, r.cantidadCraft ?? 1);
   const crafteos = Math.max(0, Math.ceil(unidadesPedidas / porCrafteo));
   const unidades = crafteos * porCrafteo;
@@ -198,10 +239,27 @@ function calcularPlan(r: Resultado, unidadesPedidas: number, ciudadBase: string 
     // tanda hay que tenerlos en el inventario antes de que retorne nada.
     const minimoPrimerCrafteo = Math.min(bruta, m.cantidadPorUnidad * porCrafteo);
     const compra = Math.max(0, Math.ceil(Math.max(bruta - retornoEsperado, minimoPrimerCrafteo) - 1e-9));
+    const ciudad = enBase ? ciudadBase! : m.ciudadCompra;
+    const volumenDiario = impacto?.volumenes?.[m.id]?.[ciudad] ?? null;
+    // En el Plan del día el factor viene calculado sobre la cantidad
+    // total del material entre todos los objetos; aquí, sobre esta compra.
+    const recargoPct = impacto?.factores?.get(`${m.id}|${ciudad}`)
+      ?? recargoPorCantidad(compra, volumenDiario);
+    const precioMedio = precio * (1 + recargoPct);
+    let sugerenciaReparto: string | null = null;
+    if (recargoPct >= 0.05) {
+      const otra = (m.preciosPorCiudad ?? [])
+        .filter((x) => x.ciudad !== ciudad && x.precio <= precioMedio)
+        .sort((a, b) => a.precio - b.precio)[0];
+      sugerenciaReparto = otra
+        ? `reparte con ${otra.ciudad} (${fmt(otra.precio)}) u órdenes de compra`
+        : "pon órdenes de compra o compra en varios días";
+    }
     return {
-      id: m.id, nombre: nombreMaterial(m.id, m.nombreEs), ciudad: enBase ? ciudadBase! : m.ciudadCompra, precio,
+      id: m.id, nombre: nombreMaterial(m.id, m.nombreEs), ciudad, precio,
       edadHoras: enBase ? enBase.edadHoras : m.edadHoras, bruta, retornoEsperado, compra,
-      subtotal: compra * precio, retornable, artefacto: Boolean(m.artefacto),
+      subtotal: compra * precioMedio, retornable, artefacto: Boolean(m.artefacto),
+      precioMedio, recargoPct, volumenDiario, sugerenciaReparto,
     };
   });
   const costeCompra = lineas.reduce((s, l) => s + l.subtotal, 0);
@@ -248,13 +306,17 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
   // material (solo sesión).
   const [compraEnBase, setCompraEnBase] = useState(false);
   useEffect(() => { setRepartoManual(null); setCompraEnBase(false); }, [r.id]);
+  const volumenesMaterial = useVolumenesMateriales(
+    [...r.materiales.map((m) => m.id),
+     ...(rOriginal.encantar?.vias.flatMap((v) => v.materiales.map((m) => m.id)) ?? [])],
+    perfil.servidor);
 
   // Modo «con mi capital y foco»: máximo viable y qué limita.
   const limites: { factor: string; unidades: number }[] = [];
   if (r.costeUnidad > 0) {
     let u = Math.floor(perfil.capital / r.costeUnidad);
-    while (u > 0 && calcularPlan(r, u).inversion > perfil.capital) u--;
-    while (calcularPlan(r, u + 1).inversion <= perfil.capital) u++;
+    while (u > 0 && calcularPlan(r, u, null, { volumenes: volumenesMaterial }).inversion > perfil.capital) u--;
+    while (calcularPlan(r, u + 1, null, { volumenes: volumenesMaterial }).inversion <= perfil.capital) u++;
     limites.push({ factor: "capital", unidades: u });
   }
   if (perfil.usarFoco && r.focoReal > 0) {
@@ -268,7 +330,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
     : null;
   const unidadesAuto = limitante ? Math.max(0, limitante.unidades) : 0;
   const unidadesPlan = modo === "auto" ? unidadesAuto : Math.max(0, Math.floor(cantidad) || 0);
-  const planOptimo = calcularPlan(r, unidadesPlan);
+  const planOptimo = calcularPlan(r, unidadesPlan, null, { volumenes: volumenesMaterial });
 
   // --- Ciudad base para comprar todo en un sitio ---------------------------
   // Ciudad base: la de crafteo si es ciudad con mercado y tiene precio
@@ -295,7 +357,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
             .sort((a, b) => b[1] - a[1])[0]?.[0] ?? r.ciudadCrafteo);
   const sinPrecioEnBase = r.materiales.filter(
     (m) => !m.preciosPorCiudad?.some((p) => p.ciudad === ciudadBase));
-  const planBase = sinPrecioEnBase.length === 0 ? calcularPlan(r, unidadesPlan, ciudadBase) : null;
+  const planBase = sinPrecioEnBase.length === 0 ? calcularPlan(r, unidadesPlan, ciudadBase, { volumenes: volumenesMaterial }) : null;
   const plan = compraEnBase && planBase ? planBase : planOptimo;
   const lineasPrecioViejo = plan.lineas.filter((l) => esPrecioViejo(l.edadHoras));
 
@@ -516,17 +578,19 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
                   <IconoObjeto id={l.id} nombre={l.nombre} tam={26} />
                   <span className={marcadas[l.id] ? "comprado" : ""}>
                     <strong className="dorado">A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}) = {fmt(l.subtotal)}
+                    {l.recargoPct >= 0.01 && <> · <span className="alerta-inline">⚠️ cantidad grande: precio medio est. {fmt(l.precioMedio)} (+{(l.recargoPct * 100).toFixed(0)}%)</span></>}
                     <br /><span className="muted">
                       {l.retornable
                         ? <>bruta {fmt(l.bruta)} − retorno {fmt(l.retornoEsperado)} ({(r.retorno * 100).toFixed(1)}%) → comprar {fmt(l.compra)}</>
                         : <>sin retorno{l.artefacto ? " (artefacto)" : ""}: a comprar {fmt(l.compra)}</>}
+                      {l.recargoPct >= 0.05 && l.volumenDiario !== null && <> · es {fmt(l.compra / Math.max(1, l.volumenDiario) * 100)}% de las ventas/día ahí{l.sugerenciaReparto && <>: {l.sugerenciaReparto}</>}</>}
                     </span>
                   </span>
                 </label>
               ))}
             </div>
           ))}
-          <p className="muted pequeno">Ya descuenta el retorno ({(r.retorno * 100).toFixed(1)}%). Puede sobrar/faltar 1 ud.</p>
+          <p className="muted pequeno">Ya descuenta el retorno ({(r.retorno * 100).toFixed(1)}%). Puede sobrar/faltar 1 ud.{plan.lineas.some((l) => l.recargoPct >= 0.01) && <> Precio medio estimado según cantidad frente a ventas/día: al comprar mucho, el precio sube.</>}</p>
           <p className="muted pequeno">Compra {fmt(plan.costeCompra)} + tarifa {fmt(plan.tarifaTotal)}{plan.recetaTotal > 0 && <> + receta {fmt(plan.recetaTotal)}</>} = inversión {fmt(plan.inversion)} · beneficio {fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud</p>
           {lineasPrecioViejo.length > 0 && (
             <div className="aviso">⚠️ Precio viejo: {lineasPrecioViejo.map((l) => `${l.nombre} (${l.ciudad})`).join(", ")}. Confírmalo.</div>
@@ -1173,6 +1237,7 @@ type ParadaCompra = {
   subtotal: number;
   minutosDesdeAnterior: number | null;
   rojas: number;
+  acciones: string[];
 };
 
 function PlanDia({ perfil }: { perfil: Perfil }) {
@@ -1265,8 +1330,35 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       // Cifras finales con la lista neta real (calcularPlan); si la compra
       // neta se pasa de capital/foco, se recortan lotes del menos eficiente.
       const elegidos = candidatos.filter((c) => c.unidades > 0);
-      const construir = (): ItemPlanDia[] => elegidos.filter((c) => c.unidades > 0).map((c) => {
-        const plan = calcularPlan(c.r, c.unidades);
+      // Volumen diario de los materiales para el impacto en precio al
+      // comprar cantidades grandes (p. ej. miles de lombrices).
+      let volumenes: VolumenesMaterial = {};
+      try {
+        const idsMat = [...new Set(elegidos.flatMap((c) => c.r.materiales.map((m) => m.id)))];
+        const rv = await fetch("/api/volumen", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ servidor: perfil.servidor, ids: idsMat }),
+        });
+        const dv = await rv.json();
+        if (dv?.ok && dv.volumenes) volumenes = dv.volumenes;
+      } catch { /* sin volumen, sin recargo estimado */ }
+      const construir = (): ItemPlanDia[] => {
+        // Factor de recargo por material+ciudad sobre la cantidad TOTAL
+        // del plan: comprar 5.000 lombrices entre dos objetos impacta
+        // igual que en una sola compra.
+        const totales = new Map<string, number>();
+        for (const c of elegidos.filter((x) => x.unidades > 0)) {
+          for (const l of calcularPlan(c.r, c.unidades).lineas) {
+            totales.set(`${l.id}|${l.ciudad}`, (totales.get(`${l.id}|${l.ciudad}`) ?? 0) + l.compra);
+          }
+        }
+        const factores = new Map<string, number>();
+        for (const [clave, cantidad] of totales) {
+          const [id, ciudad] = clave.split("|");
+          factores.set(clave, recargoPorCantidad(cantidad, volumenes[id]?.[ciudad] ?? null));
+        }
+        return elegidos.filter((c) => c.unidades > 0).map((c) => {
+        const plan = calcularPlan(c.r, c.unidades, null, { volumenes, factores });
         let quedan = plan.unidades;
         const reparto: ItemPlanDia["reparto"] = [];
         for (const m of c.mercados) {
@@ -1281,7 +1373,8 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
           foco: conFoco ? plan.focoTotal : 0, ingresos,
           beneficio: ingresos - plan.inversion, reparto, lineas: plan.lineas,
         };
-      });
+        });
+      };
       let finales = construir();
       let guard = 0;
       while (guard++ < 500 && finales.length &&
@@ -1299,8 +1392,11 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
         return;
       }
 
-      // Ruta: materiales de todo el plan agrupados por ciudad,
-      // ordenados por cercanía desde la ciudad de crafteo más repetida.
+      // Ruta con el mínimo de vueltas: paradas = ciudades de compra,
+      // crafteo y venta (Black Market = Caerleon), una visita por ciudad.
+      // Se prueban todos los órdenes (≤8 paradas) respetando que comprar
+      // va antes que craftear y craftear antes que vender; gana el de
+      // menos minutos desde la ciudad base, sin volver atrás.
       const conteoCrafteo = new Map<string, number>();
       for (const i of finales) conteoCrafteo.set(i.r.ciudadCrafteo, (conteoCrafteo.get(i.r.ciudadCrafteo) ?? 0) + 1);
       const ciudadBase = [...conteoCrafteo.entries()].sort((a, b) => b[1] - a[1])[0][0];
@@ -1318,6 +1414,26 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
           }
         }
       }
+      const ciudadVenta = (c: string) => (c === "Black Market" ? "Caerleon" : c);
+      const acciones = new Map<string, string[]>();
+      const anadirAccion = (ciudad: string, texto: string) => {
+        if (!acciones.has(ciudad)) acciones.set(ciudad, []);
+        if (!acciones.get(ciudad)!.includes(texto)) acciones.get(ciudad)!.push(texto);
+      };
+      const precedencias: [string, string][] = [];
+      for (const i of finales) {
+        const nombre = `${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""}`;
+        for (const l of i.lineas) {
+          anadirAccion(l.ciudad, `Comprar para ${nombre}`);
+          if (l.ciudad !== i.r.ciudadCrafteo) precedencias.push([l.ciudad, i.r.ciudadCrafteo]);
+        }
+        anadirAccion(i.r.ciudadCrafteo, `Craftear ${fmt(i.unidades)}× ${nombre}`);
+        for (const x of i.reparto) {
+          anadirAccion(ciudadVenta(x.ciudad), `Vender ${fmt(x.unidades)}× ${nombre}${x.ciudad === "Black Market" ? " (Black Market)" : ""}`);
+          if (i.r.ciudadCrafteo !== ciudadVenta(x.ciudad)) precedencias.push([i.r.ciudadCrafteo, ciudadVenta(x.ciudad)]);
+        }
+      }
+      const paradasCiudades = [...new Set([...porCiudad.keys(), ...acciones.keys()])];
       const tiempo = async (desde: string, hasta: string) => {
         if (desde === hasta) return { minutos: 0, rojas: 0 };
         try {
@@ -1328,26 +1444,41 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
             : null;
         } catch { return null; }
       };
-      const pendientes = new Set(porCiudad.keys());
+      // Matriz de tiempos entre base y paradas, en paralelo.
+      const nodos = [...new Set([ciudadBase, ...paradasCiudades])];
+      const matriz = new Map<string, { minutos: number; rojas: number } | null>();
+      await Promise.all(nodos.flatMap((a) => nodos.filter((b) => b !== a).map(async (b) => {
+        matriz.set(`${a}>${b}`, await tiempo(a, b));
+      })));
+      const costeTramo = (a: string, b: string) => matriz.get(`${a}>${b}`)?.minutos ?? 60; // sin ruta fija (Brecilien/HO): coste alto estimado
+      const permutar = (arr: string[]): string[][] =>
+        arr.length <= 1 ? [arr] : arr.flatMap((x, i) =>
+          permutar([...arr.slice(0, i), ...arr.slice(i + 1)]).map((resto) => [x, ...resto]));
+      let mejorOrden = paradasCiudades;
+      let mejorCoste = Infinity;
+      for (const orden of permutar(paradasCiudades)) {
+        const pos = new Map(orden.map((c, i) => [c, i]));
+        // Violar una precedencia = tener que volver a una ciudad: penaliza
+        // tanto que solo se acepta si es imposible hacerlo en una vuelta.
+        const violaciones = precedencias.filter(([a, b]) => (pos.get(a) ?? 0) > (pos.get(b) ?? 0)).length;
+        let coste = violaciones * 10000;
+        let desde = ciudadBase;
+        for (const c of orden) { coste += costeTramo(desde, c); desde = c; }
+        if (coste < mejorCoste) { mejorCoste = coste; mejorOrden = orden; }
+      }
       const ordenadas: ParadaCompra[] = [];
-      let actual = ciudadBase;
-      while (pendientes.size) {
-        let mejor: string | null = null;
-        let mejorTiempo: { minutos: number; rojas: number } | null = null;
-        for (const ciudad of pendientes) {
-          const t = await tiempo(actual, ciudad);
-          if (t && (!mejorTiempo || t.minutos < mejorTiempo.minutos)) { mejor = ciudad; mejorTiempo = t; }
-        }
-        const ciudad = mejor ?? [...pendientes][0];
-        const lineas = [...porCiudad.get(ciudad)!.values()];
+      let anterior = ciudadBase;
+      for (const ciudad of mejorOrden) {
+        const lineas = [...(porCiudad.get(ciudad)?.values() ?? [])];
+        const tramo = anterior === ciudad ? { minutos: 0, rojas: 0 } : matriz.get(`${anterior}>${ciudad}`) ?? null;
         ordenadas.push({
           ciudad, lineas,
           subtotal: lineas.reduce((s, l) => s + l.subtotal, 0),
-          minutosDesdeAnterior: mejorTiempo ? mejorTiempo.minutos : null,
-          rojas: mejorTiempo?.rojas ?? 0,
+          minutosDesdeAnterior: tramo ? tramo.minutos : null,
+          rojas: tramo?.rojas ?? 0,
+          acciones: acciones.get(ciudad) ?? [],
         });
-        pendientes.delete(ciudad);
-        actual = ciudad;
+        anterior = ciudad;
       }
 
       setBase(ciudadBase);
@@ -1377,9 +1508,10 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       `Ruta (empieza en ${base}):`,
     ];
     paradas.forEach((p, idx) => {
-      txt.push(`${idx + 1}. ${p.ciudad}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija)"} · subtotal ${fmt(p.subtotal)}`);
+      txt.push(`${idx + 1}. ${p.ciudad}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija)"}${p.subtotal > 0 ? ` · subtotal ${fmt(p.subtotal)}` : ""}`);
+      for (const a of p.acciones) txt.push(`   ${a}`);
       for (const l of p.lineas) {
-        txt.push(`   [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo" : ""}) = ${fmt(l.subtotal)}`);
+        txt.push(`   [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo" : ""}) = ${fmt(l.subtotal)}${l.recargoPct >= 0.01 ? ` (⚠️ cantidad grande: precio medio est. ${fmt(l.precioMedio)}, +${(l.recargoPct * 100).toFixed(0)}%${l.sugerenciaReparto ? `; ${l.sugerenciaReparto}` : ""})` : ""}`);
       }
     });
     txt.push("", "Neto tras retorno. Confirma precios en el juego.");
@@ -1433,7 +1565,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
             </div>
           ))}
           <h3>Ruta</h3>
-          <p className="muted pequeno">Desde <strong>{base}</strong>. Cantidades netas.</p>
+          <p className="muted pequeno">Desde <strong>{base}</strong>, una visita por ciudad: comprar → craftear → vender. Cantidades netas.{paradas.some((p) => p.lineas.some((l) => l.recargoPct >= 0.01)) && <> Precio medio estimado según cantidad frente a ventas/día: al comprar mucho, el precio sube.</>}</p>
           {paradas.map((p, idx) => (
             <div className="card" key={p.ciudad}>
               <div className="row">
@@ -1445,9 +1577,11 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
                   {" · "}<strong className="dorado">{fmt(p.subtotal)}</strong>
                 </span>
               </div>
+              {p.acciones.length > 0 && <div className="muted pequeno">{p.acciones.join(" · ")}</div>}
               {p.lineas.map((l) => (
                 <div className="muted" key={l.id}>
                   <strong className="dorado">A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}) = {fmt(l.subtotal)}
+                  {l.recargoPct >= 0.01 && <> · <span className="alerta-inline">⚠️ cantidad grande: precio medio est. {fmt(l.precioMedio)} (+{(l.recargoPct * 100).toFixed(0)}%)</span>{l.sugerenciaReparto && <span className="pequeno"> · {l.sugerenciaReparto}</span>}</>}
                 </div>
               ))}
             </div>

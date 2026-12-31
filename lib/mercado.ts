@@ -385,3 +385,38 @@ export async function obtenerHistorial(
   };
 }
 
+
+/**
+ * Volumen diario medio (7 días completos, todas las calidades) por
+ * mercado para una lista corta de materiales: lo usa el modelo de
+ * impacto en precio al comprar cantidades grandes en los planes.
+ * AODP no da profundidad de órdenes, solo ventas realizadas.
+ */
+export async function obtenerVolumenPorMercado(
+  host: string,
+  ids: string[],
+  ahora = new Date(),
+): Promise<Record<string, Record<string, number>>> {
+  const finVentana = new Date(Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth(), ahora.getUTCDate() - 1));
+  const inicioVentana = new Date(finVentana);
+  inicioVentana.setUTCDate(inicioVentana.getUTCDate() - 6);
+  const fechaInicio = inicioVentana.toISOString().slice(0, 10);
+  const fechaFin = finVentana.toISOString().slice(0, 10);
+  const salida: Record<string, Record<string, number>> = {};
+  for (const id of ids) salida[id] = {};
+  await enParalelo(lotes([...new Set(ids)], 40), 4, async (grupo) => {
+    const url =
+      `${host}/api/v2/stats/history/${grupo.join(",")}.json` +
+      `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1,2,3,4,5&time-scale=24`;
+    const { datos } = (await fetchJsonCacheado(url)) as { datos: HistorialAodp[]; leidoEn: number };
+    if (!Array.isArray(datos)) return;
+    for (const serie of datos) {
+      const ventas = (serie.data ?? [])
+        .filter((d) => { const f = d.timestamp?.slice(0, 10); return f >= fechaInicio && f <= fechaFin; })
+        .reduce((s, d) => s + (d.item_count || 0), 0);
+      if (!salida[serie.item_id]) salida[serie.item_id] = {};
+      salida[serie.item_id][serie.location] = Math.round(((salida[serie.item_id][serie.location] ?? 0) + ventas / 7) * 10) / 10;
+    }
+  });
+  return salida;
+}
