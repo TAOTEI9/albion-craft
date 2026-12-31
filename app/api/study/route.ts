@@ -11,17 +11,16 @@ import { HOSTS, obtenerBonoDiario, obtenerHistorial, obtenerPrecios } from "@/li
 import { normalizarPerfil } from "@/lib/profile";
 import { famaEntreNiveles } from "@/lib/famaEstudio";
 
-// Estudiar una rama: compara por objeto tres vías (comprar y estudiar,
-// craftear y estudiar, craftear y vender) en plata por 1.000 de fama,
-// de mejor a peor (menor coste primero; negativo = ganas plata).
+// Estudiar una rama: compara por objeto solo vías de estudio real
+// (comprar y estudiar, craftear y estudiar) en coste por 1.000 de
+// fama, de mejor a peor (menor coste primero). Sin craftear+vender:
+// eso es ganar plata, no estudiar.
 // Fama de estudio = fama de crafteo x 2,75 x bono diario x 1,59 con foco
 // x 1,5 Premium. La calidad no afecta: se compra la más barata.
 //
-// Anti-troll igual que el ranking: la vía craftear+vender usa el precio
-// de venta capado a 1,2× la media local de 7 días (ajustarVentaAHistorico)
-// y se descarta si no hay ventas registradas que validen el precio o si
-// la ciudad de venta tiene volumen cero. Sin esto, una orden troll de
-// millones hacía parecer que estudiar «ganaba» miles de millones.
+// Anti-troll: comprar+estudiar exige precio validado por ventas reales
+// y volumen para mover los objetos en 30 días; sin eso, una orden
+// troll de 1 plata haría parecer gratis estudiar.
 export const maxDuration = 60;
 
 export async function GET() {
@@ -141,7 +140,7 @@ export async function POST(req: Request) {
         })
       : null;
     const famaEstudio = item.fame * factorEstudio;
-    // Liquidez: estudiar hasta el objetivo exige comprar/vender cientos
+    // Liquidez: estudiar hasta el objetivo exige comprar cientos
     // o miles de objetos. Una ciudad con 1 venta en 7 días a precio
     // absurdo «valida» ese precio en la media local, pero no absorbe la
     // cantidad. Se exige que el volumen diario de la ciudad mueva los
@@ -176,26 +175,6 @@ export async function POST(req: Request) {
         inversionUnidad: ajustado.costeUnidad,
         volumenDiario: null as number | null,
       });
-      const objetosVenta = Math.ceil(famaObjetivo / ajustado.fameEfectiva);
-      const mercadoVenta =
-        precioValidado && !ajustado.venta.precioSinValidar && !ajustado.venta.volumenSinComprobar
-          ? ajustado.mercadosVenta
-              .filter((o) => volumenEn(o.ciudad) * DIAS_MAX_LIQUIDEZ >= objetosVenta)
-              .sort((a, b) => b.ingresoNeto - a.ingresoNeto)[0]
-          : undefined;
-      if (mercadoVenta) {
-        vias.push({
-          via: "craftear-vender",
-          costeUnidad: ajustado.costeUnidad - mercadoVenta.ingresoNeto,
-          famaUnidad: ajustado.fameEfectiva,
-          ciudad: mercadoVenta.ciudad,
-          focoUnidad: perfil.usarFoco ? ajustado.focoReal : 0,
-          inversionUnidad: ajustado.costeUnidad,
-          volumenDiario: volumenEn(mercadoVenta.ciudad) as number | null,
-        });
-      } else {
-        descartadasSinValidar++;
-      }
     }
     for (const v of vias) {
       if (v.famaUnidad <= 0) continue;
@@ -216,7 +195,7 @@ export async function POST(req: Request) {
       `${descartadasSinValidar} vías fuera por precio sin validar, sin ventas en 7 días o sin volumen para mover tantos objetos en 30 días.`,
     );
   }
-  // De mejor a peor: menor coste por fama primero. Negativo = ganas plata.
+  // De mejor a peor: menor coste por fama primero.
   filas.sort((a, b) => a.plataPorMilFama - b.plataPorMilFama);
   return NextResponse.json({ ok: true, categoria, bonoDiario, conFocoEstudio, nivelActual, nivelObjetivo, famaObjetivo, avisos, resultados: filas.slice(0, 40) });
 }

@@ -97,7 +97,7 @@ export default function InfoPage() {
       <p>
         Una calculadora para <strong>estudiar una rama</strong> de la forma más
         rentable (qué objeto estudiar por plata por fama, comparando comprar,
-        craftear y estudiar, o craftear y vender) y un planificador de{" "}
+        o craftear y estudiar) y un planificador de{" "}
         <strong>rutas entre mapas</strong> —incluida la ida a tu HO y los
         portales de los Caminos de Avalon que registres— con modos rápida,
         segura y solo zonas azul/amarilla.

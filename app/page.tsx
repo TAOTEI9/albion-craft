@@ -1662,7 +1662,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
 }
 
 type FilaEstudio = { id: string; nombre: string; tier: number; enchant: number; via: string; costeUnidad: number; famaUnidad: number; ciudad: string; plataPorMilFama: number; objetosNecesarios: number; costeTotal: number; focoTotal: number; diasFoco: number; inversionTotal?: number; volumenDiario?: number | null; diasMercado?: number | null };
-const VIA: Record<string, string> = { "comprar-estudiar": "Comprar+estudiar", "craftear-estudiar": "Craftear+estudiar", "craftear-vender": "Craftear+vender" };
+const VIA: Record<string, string> = { "comprar-estudiar": "Comprar+estudiar", "craftear-estudiar": "Craftear+estudiar" };
 
 function Estudiar({ perfil }: { perfil: Perfil }) {
   // Nivel inicial desde el perfil: la maestría de la rama si está
@@ -1713,13 +1713,13 @@ function Estudiar({ perfil }: { perfil: Perfil }) {
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
       setFilas(d.resultados);
-      setEstado(`Nivel ${d.nivelActual} → ${d.nivelObjetivo}: ${fmt(d.famaObjetivo)} de fama. ${d.bonoDiario ? `Bono diario +${d.bonoDiario}%. ` : ""}Orden: mejor → peor. Menor coste = mejor; negativo = ganas plata. ${(d.avisos ?? []).join(" ")}`);
+      setEstado(`Nivel ${d.nivelActual} → ${d.nivelObjetivo}: ${fmt(d.famaObjetivo)} de fama. ${d.bonoDiario ? `Bono diario +${d.bonoDiario}%. ` : ""}Orden: mejor → peor, menor coste primero. Solo estudiar. ${(d.avisos ?? []).join(" ")}`);
     } catch (e) { setEstado(`Error: ${(e as Error).message}`); }
   };
   return (
     <section>
       <h2>Estudiar rama</h2>
-      <p className="muted pequeno">De mejor a peor: menor coste = mejor; negativo = ganas plata. Compra calidad barata.</p>
+      <p className="muted pequeno">Solo estudiar: comprar+estudiar o craftear+estudiar. Menor coste por fama = mejor. Compra calidad barata.</p>
       <label>Rama</label>
       <select value={categoria} onChange={(e) => cambiarCategoria(e.target.value)}>
         {(categorias.length ? categorias : [{ codigo: categoria, nombre: categoria }]).map((c) => <option key={c.codigo} value={c.codigo}>{c.nombre}</option>)}
