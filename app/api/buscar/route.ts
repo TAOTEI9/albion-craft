@@ -3,6 +3,8 @@ import {
   ajustarVentaAHistorico,
   aplicarVolumen,
   calcularCraft,
+  compararEncantar,
+  idsParaEncantar,
   categoriaDesdeTexto,
   edadHoras,
   itemTieneCalidad,
@@ -153,7 +155,7 @@ export async function POST(req: Request) {
   const host = HOSTS[perfil.servidor];
   const avisos: string[] = [];
 
-  const idsPrecios = [item.id, ...item.receta.map((m) => m.id)];
+  const idsPrecios = [...new Set([item.id, ...item.receta.map((m) => m.id), ...idsParaEncantar(item)])];
   const [bono, preciosResultado] = await Promise.all([
     obtenerBonoDiario(perfil.servidor),
     obtenerPrecios(host, idsPrecios, perfil.calidadEsperada && itemTieneCalidad(item) ? [item.id] : []),
@@ -171,13 +173,15 @@ export async function POST(req: Request) {
 
   const ahora = new Date();
   const opciones = { modoVenta: "orden" as const, bonoDiario: bono.bonos, ahora };
-  let calculo = calcularCraft(item, preciosResultado.precios, perfil, { ...opciones, edadMaxHoras: perfil.edadMaxHoras > 0 ? perfil.edadMaxHoras : null });
+  let edadUsada: number | null = perfil.edadMaxHoras > 0 ? perfil.edadMaxHoras : null;
+  let calculo = calcularCraft(item, preciosResultado.precios, perfil, { ...opciones, edadMaxHoras: edadUsada });
   if (!calculo.ok) {
     // Objeto poco vendido: mejor el cálculo con precios viejos, avisando
     // de su antigüedad, que ningún cálculo.
     const sinFiltro = calcularCraft(item, preciosResultado.precios, perfil, { ...opciones, edadMaxHoras: null });
     if (sinFiltro.ok) {
       calculo = sinFiltro;
+      edadUsada = null;
       avisos.push(`Sin precios frescos (menos de ${perfil.edadMaxHoras} h) para este objeto o sus materiales: cálculo con los últimos precios registrados, mira la antigüedad de cada uno.`);
     }
   }
@@ -254,6 +258,17 @@ export async function POST(req: Request) {
         ...m,
         nombreEs: ITEM_POR_ID.get(m.id)?.nombreEs ?? null,
       })),
+      encantar: (() => {
+        const comp = compararEncantar(item, conVolumen, preciosResultado.precios, perfil, { ...opciones, edadMaxHoras: edadUsada });
+        if (!comp) return null;
+        return {
+          ...comp,
+          vias: comp.vias.map((v) => ({
+            ...v,
+            materiales: v.materiales.map((m) => ({ ...m, nombreEs: m.nombreEs ?? ITEM_POR_ID.get(m.id)?.nombreEs ?? null })),
+          })),
+        };
+      })(),
       volumenPorMercado: h?.volumenPorMercado ?? null,
       volumenTotalMercados: h?.volumenTotalMercados ?? null,
     },

@@ -206,3 +206,13 @@ volumen 0 y potencial a cero en esa ciudad, con aviso; bono diario parseado del 
   bono y se avisa (hay override manual en filtros).
 - Con `enchantMax: 4` y todos los tiers se consultan ~8.000 ids a AODP:
   la primera petición sin caché puede tardar; por eso el defecto es 2.
+
+## Encantar con runas/almas/reliquias
+
+En el detalle de equipo .1–.3 se compara craftear encantado directo
+frente a craftear la versión anterior (y la .0 si es .2/.3) y encantar
+en la Fundición de artefactos: .0→.1 runas, .1→.2 almas, .2→.3
+reliquias, del tier del objeto, 12× los materiales de la receta sin
+artefacto por paso, sin retorno. A .4 no se puede encantar. El plan
+usa por defecto la vía más barata y la lista incluye las
+runas/almas/reliquias sin retorno.

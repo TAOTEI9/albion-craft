@@ -104,6 +104,18 @@ type Resultado = {
   }[];
   volumenTotalMercados?: number | null;
   avisos: string[];
+  encantar?: ComparativaEncantar | null;
+};
+
+type ViaEncantar = {
+  tipo: "directa" | "encantar-anterior" | "encantar-desde-cero";
+  etiqueta: string; costeUnidad: number; beneficioUnidad: number;
+  materiales: Resultado["materiales"];
+  tarifaEstacion: number; plataReceta: number; focoReal: number; retorno: number; ciudadCrafteo: string;
+};
+type ComparativaEncantar = {
+  cantidadPorPaso: number; vias: ViaEncantar[];
+  mejorTipo: ViaEncantar["tipo"]; diferencia: number; aviso: string | null;
 };
 
 
@@ -192,7 +204,22 @@ function calcularPlan(r: Resultado, unidadesPedidas: number, ciudadBase: string 
   };
 }
 
-function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
+function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil }) {
+  // Vía de producción: craftear encantado directo o craftear la versión
+  // anterior/.0 y encantar con runas/almas/reliquias. Por defecto la
+  // más barata según la comparativa; el usuario puede cambiarla.
+  const [viaTipo, setViaTipo] = useState<ViaEncantar["tipo"]>(rOriginal.encantar?.mejorTipo ?? "directa");
+  const [viaTocada, setViaTocada] = useState(false);
+  useEffect(() => { setViaTipo(rOriginal.encantar?.mejorTipo ?? "directa"); setViaTocada(false); }, [rOriginal.id]);
+  useEffect(() => {
+    if (!viaTocada && rOriginal.encantar) setViaTipo(rOriginal.encantar.mejorTipo);
+  }, [rOriginal.encantar, viaTocada]);
+  const via = rOriginal.encantar?.vias.find((v) => v.tipo === viaTipo) ?? null;
+  const r: Resultado = via && via.tipo !== "directa"
+    ? { ...rOriginal, materiales: via.materiales, costeUnidad: via.costeUnidad,
+        tarifaEstacion: via.tarifaEstacion, plataReceta: via.plataReceta,
+        focoReal: via.focoReal, retorno: via.retorno, ciudadCrafteo: via.ciudadCrafteo }
+    : rOriginal;
   const [modo, setModo] = useState<"cantidad" | "auto">("cantidad");
   const [cantidad, setCantidad] = useState(100);
   const [marcadas, setMarcadas] = useState<Record<string, boolean>>({});
@@ -324,6 +351,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const textoLista = () => {
     const lineasTxt: string[] = [
       `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
+      ...(via && via.tipo !== "directa" ? [`Vía: ${via.etiqueta} (encantar en la Fundición de artefactos, sin retorno de runas/almas/reliquias)`] : []),
       `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (precio esperado según calidad al craftear, estimación)" : ""}`,
       `Reparto de venta (${fmt(sumaReparto)} de ${fmt(plan.unidades)} ud):`,
       ...filasReparto.filter((f) => f.cantidad > 0).map((f) =>
@@ -375,6 +403,16 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
         <span className="muted pequeno">no se guarda</span>
       </div>
       <AvisoLiquidez r={r} />
+      {rOriginal.encantar && rOriginal.encantar.vias.length > 1 && (
+        <div className="plan-modos" role="group" aria-label="Vía de producción">
+          {rOriginal.encantar.vias.map((v) => (
+            <button key={v.tipo} className={viaTipo === v.tipo ? "" : "secundario"}
+              onClick={() => { setViaTipo(v.tipo); setViaTocada(true); }}>
+              {v.etiqueta}{v.tipo === rOriginal.encantar!.mejorTipo ? " ★" : ""}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="plan-modos" role="group" aria-label="Modo del plan">
         <button className={modo === "cantidad" ? "" : "secundario"} onClick={() => setModo("cantidad")}>Cantidad</button>
         <button className={modo === "auto" ? "" : "secundario"} onClick={() => setModo("auto")}>Con mi capital y foco</button>
@@ -505,6 +543,24 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
   r: Resultado; perfil: Perfil; esFavorito?: boolean; alAlternarFavorito?: () => void;
 }) {
   const [planAbierto, setPlanAbierto] = useState(false);
+  // Comparativa de encantar: viene en el buscador; desde el top se pide
+  // al abrir el detalle (solo equipo .1-.3; a .4 no se puede encantar).
+  const [encantarFetch, setEncantarFetch] = useState<ComparativaEncantar | null>(null);
+  const encantar = r.encantar ?? encantarFetch;
+  const esEquipoEncantable = r.enchant >= 1 && r.enchant <= 3 && r.categoria !== "food" && r.categoria !== "potion";
+  useEffect(() => {
+    setEncantarFetch(null);
+    if (!esEquipoEncantable || r.encantar) return;
+    let vivo = true;
+    fetch("/api/buscar", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ perfil, id: r.id }),
+    }).then((res) => res.json()).then((datos) => {
+      if (vivo && datos?.resultado?.encantar) setEncantarFetch(datos.resultado.encantar);
+    }).catch(() => { /* sin comparativa, el detalle sigue igual */ });
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [r.id, esEquipoEncantable]);
   return (
     <div className="muted">
       <AvisoLiquidez r={r} />
@@ -560,10 +616,40 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
             ))}</p>
         )}
       </details>
+
+      {r.enchant === 4 && r.categoria !== "food" && r.categoria !== "potion" && (
+        <p className="muted pequeno">✨ A .4 no se puede encantar: solo se craftea con materiales .4.</p>
+      )}
+      {encantar && encantar.vias.length > 0 && (
+        <div className="encantar">
+          <h3>✨ Encantar o craftear directo</h3>
+          {encantar.vias.map((v) => (
+            <p className="muted" key={v.tipo}>
+              {v.tipo === encantar.mejorTipo ? <strong>★ {v.etiqueta}</strong> : v.etiqueta}
+              {" · coste "}<strong>{fmt(v.costeUnidad)}/ud</strong>
+              {" · beneficio "}<strong className={v.beneficioUnidad >= 0 ? "pos" : "neg"}>{v.beneficioUnidad >= 0 ? "+" : ""}{fmt(v.beneficioUnidad)}/ud</strong>
+              {v.tipo !== "directa" && (
+                <> · {v.materiales.filter((m) => /_(RUNE|SOUL|RELIC)$/.test(m.id)).map((m) => (
+                  <span className="material" key={m.id}>{fmt(m.cantidadPorUnidad)}× {nombreMaterial(m.id, m.nombreEs)} a {fmt(m.precioUnitario ?? 0)} en {m.ciudadCompra} ({edadTxt(m.edadHoras)}{esPrecioViejo(m.edadHoras) && <> <span className="alerta-inline">⚠️ viejo</span></>})</span>
+                ))}</>
+              )}
+            </p>
+          ))}
+          {encantar.vias.length > 1 && (
+            <p className="muted">
+              {encantar.diferencia > 0
+                ? <>Encantar sale <strong className="pos">{fmt(encantar.diferencia)}/ud más barato</strong> que craftear directo.</>
+                : <>Craftear directo sale <strong className="pos">{fmt(-encantar.diferencia)}/ud más barato</strong> que encantar.</>}
+              {" "}El plan usa la vía ★ y puedes cambiarla.
+            </p>
+          )}
+          {encantar.aviso && <div className="aviso">⚠️ {encantar.aviso}</div>}
+        </div>
+      )}
       <button className="secundario" onClick={() => setPlanAbierto(!planAbierto)}>
         {planAbierto ? "Cerrar plan" : "Plan de crafteo y lista de compra"}
       </button>
-      {planAbierto && <PlanCrafteo r={r} perfil={perfil} />}
+      {planAbierto && <PlanCrafteo r={encantar ? { ...r, encantar } : r} perfil={perfil} />}
     </div>
   );
 }

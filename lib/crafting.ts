@@ -156,10 +156,13 @@ export type OpcionesCalculo = {
   /** Fallback manual de HO si el mapa no está en zones.json. */
   hoBioma?: string;
   hoCalidad?: number;
+  /** Solo coste de craftear, sin exigir precio de venta (versión base al encantar). */
+  soloCoste?: boolean;
 };
 
 export type MaterialCalculado = {
   id: string;
+  nombreEs?: string | null; // solo en materiales de encantar (runas/almas/reliquias)
   cantidadPorUnidad: number;
   retornable: boolean;
   artefacto: boolean;
@@ -981,19 +984,23 @@ export function calcularCraft(
   }
   const opcionesVentaReparto = [...opcionesRepartoPorCiudad.values()]
     .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
-  if (opcionesVenta.length === 0) {
+  if (opcionesVenta.length === 0 && !opciones.soloCoste) {
     return { ok: false, motivo: `sin precio de venta (${modoVenta}) para ${item.id}` };
   }
   opcionesVenta.sort((a, b) => b.ingresoNeto - a.ingresoNeto);
-  const venta = opcionesVenta[0];
+  // soloCoste sin venta: vía ficticia a 0, solo se usa el coste.
+  const venta: OpcionVenta = opcionesVenta[0] ?? {
+    modo: modoVenta, ciudad: principal.ciudadCrafteo, precio: 0, fechaPrecio: null,
+    edadHoras: null, impuesto: 0, setup: 0, ingresoNeto: 0, esBlackMarket: false,
+  };
   const alternativa = opcionesVenta[1] ?? null;
   const ingresoNeto = venta.ingresoNeto;
   // El foco también sube la calidad: el ingreso esperado de cada
   // escenario es el de su mejor vía con su distribución.
-  const ingresoConFoco = conCalidad
+  const ingresoConFoco = conCalidad && opcionesVenta.length > 0
     ? Math.max(...opcionesVenta.map((o) => o.calidadEsperada!.ingresoNetoConFoco))
     : ingresoNeto;
-  const ingresoSinFoco = conCalidad
+  const ingresoSinFoco = conCalidad && opcionesVenta.length > 0
     ? Math.max(...opcionesVenta.map((o) => o.calidadEsperada!.ingresoNetoSinFoco))
     : ingresoNeto;
   if (conCalidad && venta.calidadEsperada?.calidades.some((c) => c.estimado && c.calidad > 1)) {
@@ -1077,6 +1084,164 @@ export function calcularCraft(
     avisos,
   };
   return { ok: true, resultado: aplicarVolumen(resultado, null, perfil) };
+}
+
+
+// ---------------------------------------------------------------------------
+// Encantar con runas/almas/reliquias frente a craftear encantado directo
+// ---------------------------------------------------------------------------
+
+// En la Fundición de artefactos: .0→.1 con runas, .1→.2 con almas,
+// .2→.3 con reliquias, siempre del tier del objeto y sin retorno (el
+// bono de ciudad/foco no devuelve nada al encantar). La cantidad por
+// paso es 12× los materiales de la receta sin contar el artefacto
+// (arma 1 mano 288, 2 manos 384, pecho/bolsa 192, casco/zapatos/capa/
+// mano secundaria 96). A .4 NO se puede encantar: solo se craftea con
+// materiales .4. Encantar conserva la calidad, así que el ingreso de
+// venta esperado es el mismo que crafteando directo.
+const MATERIAL_ENCANTAR = ["RUNE", "SOUL", "RELIC"] as const;
+const NOMBRE_ENCANTAR = ["Runas", "Almas", "Reliquias"] as const;
+
+export type ViaEncantar = {
+  tipo: "directa" | "encantar-anterior" | "encantar-desde-cero";
+  etiqueta: string;
+  costeUnidad: number;
+  beneficioUnidad: number;
+  materiales: MaterialCalculado[]; // para el plan/lista de compra
+  tarifaEstacion: number;
+  plataReceta: number;
+  focoReal: number;
+  retorno: number;
+  ciudadCrafteo: string;
+};
+
+export type ComparativaEncantar = {
+  cantidadPorPaso: number;
+  vias: ViaEncantar[];
+  mejorTipo: ViaEncantar["tipo"];
+  /** Coste directa − coste de la mejor vía de encantar (>0: encantar ahorra). */
+  diferencia: number;
+  aviso: string | null;
+};
+
+function varianteEnchant(item: ItemCraft, enchant: number): ItemCraft | null {
+  return ITEM_POR_ID.get(enchant === 0 ? item.baseId : `${item.baseId}@${enchant}`) ?? null;
+}
+
+export function puedeEncantarse(item: ItemCraft): boolean {
+  return item.enchant >= 1 && item.enchant <= 3 && item.cantidadCraft === 1 && itemTieneCalidad(item);
+}
+
+/** IDs extra cuyos precios hay que pedir para comparar el encantar. */
+export function idsParaEncantar(item: ItemCraft): string[] {
+  if (!puedeEncantarse(item)) return [];
+  const ids = new Set<string>();
+  for (const enchant of [0, item.enchant - 1]) {
+    const variante = varianteEnchant(item, enchant);
+    if (variante) for (const m of variante.receta) ids.add(m.id);
+  }
+  for (let paso = 1; paso <= item.enchant; paso++) ids.add(`T${item.tier}_${MATERIAL_ENCANTAR[paso - 1]}`);
+  return [...ids];
+}
+
+export function compararEncantar(
+  item: ItemCraft,
+  resultado: ResultadoCraft,
+  precios: PreciosPorId,
+  perfil: Perfil,
+  opciones: OpcionesCalculo = {},
+): ComparativaEncantar | null {
+  if (!puedeEncantarse(item)) return null;
+  const edadMax = opciones.edadMaxHoras === undefined ? 24 : opciones.edadMaxHoras;
+  const ahora = opciones.ahora ?? new Date();
+  const cantidadPorPaso = 12 * item.receta.filter((m) => !m.artefacto).reduce((s, m) => s + m.cantidad, 0);
+  const ingreso = resultado.venta.ingresoNeto;
+  const vias: ViaEncantar[] = [{
+    tipo: "directa",
+    etiqueta: `Craftear .${item.enchant} directo`,
+    costeUnidad: resultado.costeUnidad,
+    beneficioUnidad: ingreso - resultado.costeUnidad,
+    materiales: resultado.materiales,
+    tarifaEstacion: resultado.tarifaEstacion,
+    plataReceta: resultado.plataReceta,
+    focoReal: resultado.focoReal,
+    retorno: resultado.retorno,
+    ciudadCrafteo: resultado.ciudadCrafteo,
+  }];
+  let aviso: string | null = null;
+
+  // Precio de cada material de encantar (ciudad más barata/fresca, como
+  // el resto de materiales); sin precio no hay vía que valga.
+  const materialPaso = (paso: number): MaterialCalculado | null => {
+    const id = `T${item.tier}_${MATERIAL_ENCANTAR[paso - 1]}`;
+    const mejor = mejorPrecio(precios.get(id), "compra", edadMax, ahora);
+    if (!mejor) { aviso = `Sin precio fresco de ${NOMBRE_ENCANTAR[paso - 1].toLowerCase()} T${item.tier}: no se puede comparar el encantar.`; return null; }
+    return {
+      id,
+      nombreEs: `${NOMBRE_ENCANTAR[paso - 1]} T${item.tier}`,
+      cantidadPorUnidad: cantidadPorPaso,
+      retornable: false,
+      artefacto: false,
+      precioUnitario: mejor.precio,
+      ciudadCompra: mejor.ciudad,
+      fechaPrecio: mejor.fecha,
+      edadHoras: mejor.edad,
+      costeBruto: cantidadPorPaso * mejor.precio,
+      costeNeto: cantidadPorPaso * mejor.precio,
+      preciosPorCiudad: (precios.get(id) ?? [])
+        .filter((p) => (p.calidad ?? 1) === 1 && p.ventaMin > 0 && (CIUDADES_COMPRA as readonly string[]).includes(p.ciudad))
+        .map((p) => {
+          const edad = edadHoras(p.ventaFecha, ahora);
+          return { ciudad: p.ciudad, precio: p.ventaMin, edadHoras: edad, precioViejo: edadMax != null && (edad == null || edad > edadMax) };
+        }),
+    };
+  };
+
+  const viaDesde = (enchantBase: number, tipo: ViaEncantar["tipo"]): ViaEncantar | null => {
+    const base = varianteEnchant(item, enchantBase);
+    if (!base) return null;
+    const calculo = calcularCraft(base, precios, perfil, { ...opciones, soloCoste: true });
+    if (!calculo.ok) { aviso = `Sin cálculo para la versión .${enchantBase}: ${calculo.motivo}`; return null; }
+    const materialesEncantar: MaterialCalculado[] = [];
+    for (let paso = enchantBase + 1; paso <= item.enchant; paso++) {
+      const m = materialPaso(paso);
+      if (!m) return null;
+      materialesEncantar.push(m);
+    }
+    const costeUnidad = calculo.resultado.costeUnidad
+      + materialesEncantar.reduce((s, m) => s + m.costeNeto, 0);
+    return {
+      tipo,
+      etiqueta: enchantBase === 0 && item.enchant > 1
+        ? `Craftear .0 y encantar hasta .${item.enchant}`
+        : `Craftear .${enchantBase} y encantar a .${item.enchant}`,
+      costeUnidad,
+      beneficioUnidad: ingreso - costeUnidad,
+      materiales: [...calculo.resultado.materiales, ...materialesEncantar],
+      tarifaEstacion: calculo.resultado.tarifaEstacion,
+      plataReceta: calculo.resultado.plataReceta,
+      focoReal: calculo.resultado.focoReal,
+      retorno: calculo.resultado.retorno,
+      ciudadCrafteo: calculo.resultado.ciudadCrafteo,
+    };
+  };
+
+  const anterior = viaDesde(item.enchant - 1, "encantar-anterior");
+  if (anterior) vias.push(anterior);
+  if (item.enchant > 1) {
+    const desdeCero = viaDesde(0, "encantar-desde-cero");
+    if (desdeCero) vias.push(desdeCero);
+  }
+  const mejor = vias.reduce((a, b) => (b.costeUnidad < a.costeUnidad ? b : a));
+  const mejorEncantar = vias.filter((v) => v.tipo !== "directa")
+    .reduce<ViaEncantar | null>((a, b) => (!a || b.costeUnidad < a.costeUnidad ? b : a), null);
+  return {
+    cantidadPorPaso,
+    vias,
+    mejorTipo: mejor.tipo,
+    diferencia: mejorEncantar ? vias[0].costeUnidad - mejorEncantar.costeUnidad : 0,
+    aviso,
+  };
 }
 
 /**
