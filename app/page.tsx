@@ -1197,7 +1197,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       const perfilPlan: Perfil = { ...perfil, capital, usarFoco: conFoco, focoDisponible: focoDisp };
       const resp = await fetch("/api/ranking", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ perfil: perfilPlan, filtros: { orden: "potencialDiario", limite: 100, soloRentables: true } }),
+        body: JSON.stringify({ perfil: perfilPlan, filtros: { orden: "potencialDiario", limite: 100, soloRentables: true, soloDesbloqueados: true } }),
       });
       const d = await resp.json();
       if (!resp.ok || !d.ok) throw new Error(d.error ?? resp.status);
@@ -1228,7 +1228,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
         .sort((a, b) => b.score - a.score);
       if (!candidatos.length) {
         setItems([]); setParadas([]);
-        setEstado("Sin plan rentable hoy. Revisa Mi perfil.");
+        setEstado("Sin plan rentable con lo desbloqueado. Revisa Mi perfil.");
         return;
       }
 
@@ -1390,8 +1390,8 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
   return (
     <section>
       <h2>Plan del día</h2>
-      <p className="muted pequeno">3-5 objetos del top con tus specs y plata{conFoco ? " y tu foco" : ""}.</p>
-      {perfil.niveles.length === 0 && <div className="aviso">⚠️ Sin specs: nivel 0. Rellénalas en Mi perfil.</div>}
+      <p className="muted pequeno">3-5 objetos que ya tienes desbloqueados, con tus specs y plata{conFoco ? " y tu foco" : ""}.</p>
+      {perfil.niveles.length === 0 && <div className="aviso">⚠️ Sin specs: nivel 0, solo T1-T3. Rellénalas en Mi perfil.</div>}
       <label>Plata</label>
       <input type="number" min={0} value={plata} onChange={(e) => setPlata(Number(e.target.value))} />
       <label><input type="checkbox" checked={conFoco} onChange={(e) => setConFoco(e.target.checked)} /> Usar foco</label>

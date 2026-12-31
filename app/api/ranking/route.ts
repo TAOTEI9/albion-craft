@@ -4,6 +4,7 @@ import {
   aplicarVolumen,
   calcularCraft,
   categoriaDesdeTexto,
+  itemDesbloqueado,
   itemTieneCalidad,
   ITEMS,
   type BonoDiario,
@@ -42,6 +43,7 @@ type Filtros = {
   categorias: string[] | null;
   incluirRefinados: boolean;
   soloRentables: boolean;
+  soloDesbloqueados: boolean;
   hoBioma?: string;
   hoCalidad?: number;
   bonoDiarioManual?: BonoDiario[];
@@ -105,6 +107,7 @@ function normalizarFiltros(body: Record<string, unknown>, query: URLSearchParams
     categorias: categorias?.length ? categorias : null,
     incluirRefinados: leer("incluirRefinados") !== false && leer("incluirRefinados") !== "false",
     soloRentables: leer("soloRentables") === true || leer("soloRentables") === "true",
+    soloDesbloqueados: leer("soloDesbloqueados") === true || leer("soloDesbloqueados") === "true",
     hoBioma: typeof f.hoBioma === "string" ? f.hoBioma : undefined,
     hoCalidad: f.hoCalidad ? numero(f.hoCalidad, 0, 1, 6) : undefined,
     bonoDiarioManual,
@@ -136,8 +139,11 @@ export async function POST(req: Request) {
   const host = HOSTS[perfil.servidor];
   const avisos: string[] = [];
 
+  // soloDesbloqueados (Plan del día): fuera lo que el jugador no puede
+  // craftear por maestría de rama. El top general no lo usa.
   const candidatos = ITEMS.filter(
     (item) =>
+      (!filtros.soloDesbloqueados || itemDesbloqueado(item, perfil.niveles)) &&
       filtros.tiers.includes(item.tier) &&
       item.enchant <= filtros.enchantMax &&
       (filtros.incluirRefinados || !item.refinado) &&
@@ -262,6 +268,7 @@ export async function POST(req: Request) {
       categorias: filtros.categorias,
       incluirRefinados: filtros.incluirRefinados,
       soloRentables: filtros.soloRentables,
+      soloDesbloqueados: filtros.soloDesbloqueados,
       lugarCrafteo: perfil.lugarCrafteo,
       usarFoco: perfil.usarFoco,
       calidadEsperada: perfil.calidadEsperada,

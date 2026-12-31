@@ -145,6 +145,7 @@ Request:
     "categorias": ["sword"],      // opcional; acepta alias ES/EN
     "incluirRefinados": true,
     "soloRentables": false,
+    "soloDesbloqueados": false,   // true: solo tiers desbloqueados por maestría de rama del perfil (Plan del día)
     "hoBioma": "Forest",          // fallback manual HO (con hoCalidad 1–6)
     "hoCalidad": 4,
     "bonoDiarioManual": [{ "categoria": "sword", "valor": 10 }], // opcional, sustituye al automático

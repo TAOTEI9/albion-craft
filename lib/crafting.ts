@@ -553,6 +553,37 @@ function esSpecPropia(item: ItemCraft, especializacion: string): boolean {
 }
 
 /**
+ * Desbloqueo por maestría de rama (Destiny Board): T4 al nivel 1, T5 al
+ * 10, T6 al 30, T7 al 60 y T8 al 100. T1-T3 no piden maestría (comida y
+ * pociones bajas van con Sous Chef / nodos iniciales). La especialización
+ * no desbloquea tiers, pero si el jugador rellenó la spec propia de ese
+ * objeto y no la maestría, se acepta como señal de que lo tiene abierto
+ * (en refinado, la spec es por tier: tenerla implica ese tier abierto).
+ */
+export const REQUISITO_MAESTRIA_TIER: Record<number, number> = {
+  4: 1, 5: 10, 6: 30, 7: 60, 8: 100,
+};
+
+export function itemDesbloqueado(item: ItemCraft, niveles: NivelRama[]): boolean {
+  const requisito = REQUISITO_MAESTRIA_TIER[item.tier] ?? 0;
+  if (requisito <= 0) return true;
+  let maestria = 0;
+  let specPropia = 0;
+  for (const nivel of niveles ?? []) {
+    if (categoriaDesdeTexto(nivel.rama) === item.categoria) {
+      maestria = Math.max(maestria, nivel.maestria || 0);
+    }
+    if (nivel.especializacion && nivel.nivelSpec && esSpecPropia(item, nivel.especializacion)) {
+      specPropia = Math.max(specPropia, nivel.nivelSpec);
+      // Refinado: la spec guardada es el tier («T6»); tenerla con nivel
+      // significa que ese tier de refinado está desbloqueado.
+      if (item.refinado) return true;
+    }
+  }
+  return maestria >= requisito || specPropia >= requisito;
+}
+
+/**
  * FCE del objeto según los niveles del perfil:
  * maestría +30/nivel, spec propia +280/nivel (capas 370, bolsas 340),
  * specs hermanas de la misma rama +30/nivel aprox.
