@@ -103,15 +103,16 @@ export default function InfoPage() {
         segura y solo zonas azul/amarilla.
       </p>
 
-      <h2>Sin cuenta y sin datos guardados</h2>
+      <h2>Sin cuenta; tu perfil, en tu dispositivo</h2>
       <p>
         No hay registro ni acceso con correo: entras directo. Tu servidor,
         Premium, niveles de maestría y especialización, foco y lugar de
-        crafteo los rellenas en «Mi perfil» cada vez que entras y no se
-        guardan en ningún sitio: ni en un servidor ni en tu dispositivo. Al
-        recargar la página, vuelven los valores por defecto (Europe, Premium)
-        y los ajustas de nuevo. Lo mismo vale para los portales de los
-        Caminos que registres: valen solo para esa visita. Más detalle en la{" "}
+        crafteo los rellenas en «Mi perfil» y se guardan solo en tu
+        dispositivo, para cargarse solos la próxima vez que entres. Nunca se
+        guardan en un servidor ni hay cuenta: puedes apagar el guardado o
+        borrar el perfil guardado en «Mi perfil» cuando quieras. Los
+        portales de los Caminos que registres sí valen solo para esa visita.
+        Más detalle en la{" "}
         <Link href="/privacidad">política de privacidad</Link>.
       </p>
 
@@ -136,8 +137,9 @@ export default function InfoPage() {
           <br />
           No. No hay registro ni correo: entras directo, rellenas tus datos
           (servidor, Premium, niveles, foco, dónde crafteas) en «Mi perfil» y
-          los cálculos se hacen con tus números. Esos datos no se guardan, así
-          que cada vez que entres los rellenas de nuevo.
+          los cálculos se hacen con tus números. Tu perfil se guarda solo en
+          tu dispositivo para la próxima visita; puedes apagarlo o borrarlo
+          en «Mi perfil».
         </p>
         <p>
           <strong>¿Es oficial?</strong>
@@ -149,9 +151,10 @@ export default function InfoPage() {
         <p style={{ marginBottom: 0 }}>
           <strong>¿Qué datos guardáis de mí?</strong>
           <br />
-          Ninguno de tu perfil: no hay cuenta ni correo, y lo que rellenas
-          vive solo en la página mientras la tienes abierta. Solo se guarda en
-          tu dispositivo tu elección del aviso de cookies.
+          En nuestros servidores, ninguno: no hay cuenta ni correo. En tu
+          dispositivo se guardan tu perfil (si no apagas el guardado en «Mi
+          perfil») y tu elección del aviso de cookies, y puedes borrarlos
+          cuando quieras.
         </p>
       </div>
 

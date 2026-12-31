@@ -10,14 +10,14 @@ afiliación con Sandbox Interactive.
 |---|---|---|
 | Alojamiento | Vercel Hobby, subdominio gratuito `*.vercel.app` | 0 € |
 | Cuentas | Ninguna: sin registro ni login, se entra directo | 0 € |
-| Perfil | No se guarda: vive solo en la memoria de la página; cada visita se rellena de nuevo (defecto Europe + Premium) | 0 € |
+| Perfil | Sin cuenta: se guarda solo en el dispositivo (localStorage, apagable y borrable en «Mi perfil») y se carga solo al entrar; defecto Europe + Premium | 0 € |
 | Precios | Albion Online Data Project (AODP), caché de 15 min en el servidor | 0 € |
-| Base de datos | No hace falta: no se guarda ningún dato del jugador | 0 € |
+| Base de datos | No hace falta: ningún dato del jugador se guarda en servidor | 0 € |
 
 Dominio: `albioncraft.vetotokens.com` (subdominio de un dominio de Ernest,
 DNS en Cloudflare) además del `*.vercel.app` de Vercel. El recurso Clerk que
 se instaló en Vercel ya no lo usa la app (decisión de Ernest, 2026-12-30:
-sin login y sin guardar datos); puede borrarse cuando quiera.
+sin login; el perfil se guarda solo en el dispositivo); puede borrarse cuando quiera.
 
 ## Variables de entorno
 
@@ -41,8 +41,8 @@ subir nunca secretos: `.env*.local` está en `.gitignore`.
 
 ## Estado (fase 2, 2026-12-30)
 
-Funciona: entrada directa sin cuenta y datos sin guardar (se rellenan en
-«Mi perfil» cada visita), ranking de crafteo
+Funciona: entrada directa sin cuenta, perfil guardado en el dispositivo
+(se rellena en «Mi perfil» y se carga solo al entrar), ranking de crafteo
 completo (recetas de ao-bin-dumps en `lib/data/items.json`, retorno,
 bonos de ciudad/HO por mapa con `lib/data/zones.json`, FCE, volumen diario
 AODP, bono diario automático, plata por foco, potencial limitado por

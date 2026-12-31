@@ -10,8 +10,8 @@ export const metadata: Metadata = {
   description: "Qué craftear en Albion Online según beneficio y volumen. Herramienta de fans no oficial.",
 };
 
-// Sin cuentas ni login: se entra directo y los datos del jugador viven
-// solo en la memoria de la página (no se guardan en ningún sitio).
+// Sin cuentas ni login: se entra directo y el perfil del jugador se
+// guarda solo en su dispositivo (localStorage), nunca en un servidor.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="es">

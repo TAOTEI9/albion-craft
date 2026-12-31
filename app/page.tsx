@@ -4,6 +4,12 @@ export const dynamic = "force-dynamic";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PERFIL_POR_DEFECTO, type NivelRama, type Perfil } from "@/lib/profile";
+import {
+  borrarPerfilGuardado,
+  guardarPerfilEnDispositivo,
+  leerPerfilGuardado,
+  noGuardarPerfil,
+} from "@/lib/perfilGuardado";
 import AdSlot from "@/components/AdSlot";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
@@ -552,6 +558,9 @@ type CalculoBuscado = {
 export default function Home() {
   const [tab, setTab] = useState<"craftear" | "plan-dia" | "estudiar" | "rutas" | "perfil">("craftear");
   const [perfil, setPerfil] = useState<Perfil>(PERFIL_POR_DEFECTO);
+  // Guardar el perfil en este dispositivo (localStorage), sin cuenta.
+  const [guardarPerfil, setGuardarPerfil] = useState(true);
+  const perfilCargadoRef = useRef(false);
   const [aviso, setAviso] = useState("");
   const [resultados, setResultados] = useState<Resultado[]>([]);
   const [info, setInfo] = useState("Cargando ranking con precios reales…");
@@ -644,13 +653,37 @@ export default function Home() {
     itemBuscadoRef.current = null; setCalculoBuscado(null); setEstadoBuscado("");
   };
 
-  // Sin cuenta y sin perfil guardado: cada visita arranca con los valores
-  // por defecto (Europe, Premium) y el jugador ajusta sus datos en
-  // «Mi perfil»; viven solo en la memoria de esta página.
+  // Sin cuenta: si el jugador dejó su perfil guardado en este dispositivo
+  // se carga solo al entrar; si no, valores por defecto (Europe, Premium).
   useEffect(() => {
-    cargarRanking(PERFIL_POR_DEFECTO, "potencialDiario");
+    const guardado = leerPerfilGuardado();
+    setGuardarPerfil(guardado.guardar);
+    const inicial = guardado.perfil ?? PERFIL_POR_DEFECTO;
+    if (guardado.perfil) setPerfil(guardado.perfil);
+    perfilCargadoRef.current = true;
+    cargarRanking(inicial, "potencialDiario");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Cada cambio del perfil se guarda en el dispositivo (si el interruptor
+  // está encendido), para no rellenar las specs en la próxima visita. La
+  // primera pasada se salta: aún no se ha leído lo guardado y pisaría el
+  // perfil del jugador con los valores por defecto.
+  const primeraPasadaRef = useRef(true);
+  useEffect(() => {
+    if (primeraPasadaRef.current) { primeraPasadaRef.current = false; return; }
+    if (!perfilCargadoRef.current) return;
+    if (guardarPerfil) guardarPerfilEnDispositivo(perfil);
+    else noGuardarPerfil();
+  }, [perfil, guardarPerfil]);
+
+  const borrarGuardado = () => {
+    borrarPerfilGuardado();
+    // Apagar el interruptor para que el efecto de guardado no lo vuelva a
+    // escribir con los valores de esta visita.
+    setGuardarPerfil(false);
+    setAviso("Perfil guardado borrado de este dispositivo. Lo de esta visita no se guardará.");
+  };
 
   // Refresco automático cada 15 min con la página abierta: cuenta atrás
   // visible, no se reinicia al tocar el perfil y, si la pestaña estuvo
@@ -797,7 +830,8 @@ export default function Home() {
       {tab === "plan-dia" && <PlanDia perfil={perfil} />}
       {tab === "estudiar" && <Estudiar perfil={perfil} />}
       {tab === "rutas" && <Rutas perfil={perfil} />}
-      {tab === "perfil" && <PerfilTab perfil={perfil} setPerfil={setPerfil} setAviso={setAviso} alGuardar={(p) => cargarRanking(p, orden)} />}
+      {tab === "perfil" && <PerfilTab perfil={perfil} setPerfil={setPerfil} setAviso={setAviso} alGuardar={(p) => cargarRanking(p, orden)}
+        guardarPerfil={guardarPerfil} setGuardarPerfil={setGuardarPerfil} borrarGuardado={borrarGuardado} />}
 
       <nav className="tabs">
         {([["craftear", "Qué craftear"], ["plan-dia", "Plan del día"], ["estudiar", "Estudiar"], ["rutas", "Rutas"], ["perfil", "Mi perfil"]] as const).map(([id, nombre]) => (
@@ -1300,8 +1334,9 @@ function aplanarGrupos(grupos: GrupoRama[]): NivelRama[] {
   });
 }
 
-function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
+function PerfilTab({ perfil, setPerfil, setAviso, alGuardar, guardarPerfil, setGuardarPerfil, borrarGuardado }: {
   perfil: Perfil; setPerfil: (p: Perfil) => void; setAviso: (s: string) => void; alGuardar: (p: Perfil) => void;
+  guardarPerfil: boolean; setGuardarPerfil: (g: boolean) => void; borrarGuardado: () => void;
 }) {
   const [ramas, setRamas] = useState<RamaInfo[]>([]);
   useEffect(() => {
@@ -1309,13 +1344,19 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
   }, []);
   const set = (cambios: Partial<Perfil>) => setPerfil({ ...perfil, ...cambios });
   const aplicar = () => {
-    setAviso("Aplicado. No se guarda: al recargar, rellénalo de nuevo.");
+    setAviso(guardarPerfil
+      ? "Aplicado y guardado en este dispositivo: al entrar se carga solo."
+      : "Aplicado. Sin guardar: al recargar, rellénalo de nuevo.");
     alGuardar(perfil);
   };
   return (
     <section>
       <h2>Mi perfil</h2>
-      <p className="muted pequeno">No se guarda nada. Rellénalo cada visita.</p>
+      <div className="card">
+        <label><input type="checkbox" checked={guardarPerfil} onChange={(e) => setGuardarPerfil(e.target.checked)} /> Guardar mi perfil en este dispositivo</label>
+        <p className="muted pequeno">Se guarda solo en este navegador, sin cuenta ni servidor: al entrar se carga solo y no rellenas las specs otra vez. En otro móvil u ordenador tendrás que rellenarlo allí.</p>
+        <button className="secundario" onClick={borrarGuardado}>Borrar perfil guardado</button>
+      </div>
       <label>Servidor</label>
       <select value={perfil.servidor} onChange={(e) => set({ servidor: e.target.value as Perfil["servidor"] })}>
         <option value="europe">Europe</option><option value="americas">Americas</option><option value="asia">Asia</option>

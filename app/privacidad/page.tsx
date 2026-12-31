@@ -42,13 +42,15 @@ export default function PrivacidadPage() {
       <div className="card">
         <ul>
           <li>
-            <strong>Tu perfil de jugador no se guarda.</strong> Servidor, si
-            tienes Premium, capital, foco disponible, niveles de maestría y
-            especialización, lugar de crafteo o mapa de tu HO y tus ajustes
-            viven solo en la memoria de la página mientras la tienes abierta.
-            Viajan a nuestro servidor únicamente dentro de cada cálculo que
-            pides (para poder calcularlo) y no se almacenan: al recargar o
-            cerrar, desaparecen y la próxima vez los rellenas de nuevo.
+            <strong>Tu perfil de jugador, solo en tu dispositivo.</strong>{" "}
+            Servidor, si tienes Premium, capital, foco disponible, niveles de
+            maestría y especialización, lugar de crafteo o mapa de tu HO y tus
+            ajustes se guardan en el almacenamiento local de tu navegador
+            para cargarse solos en tu próxima visita. No hay cuenta y ese
+            perfil no se guarda en ningún servidor nuestro: viaja a nuestro
+            servidor únicamente dentro de cada cálculo que pides (para poder
+            calcularlo) y no se almacena. Puedes apagar el guardado o borrar
+            el perfil guardado en «Mi perfil» en cualquier momento.
           </li>
           <li>
             <strong>Portales de los Caminos de Avalon</strong> que registres:
@@ -103,10 +105,12 @@ export default function PrivacidadPage() {
 
       <h2>Cuánto tiempo se guardan</h2>
       <p>
-        Tu perfil y tus portales no se guardan: existen solo mientras tienes
-        la página abierta. Tu elección de cookies queda en tu dispositivo
-        hasta que la cambies o borres los datos del navegador. Los registros
-        técnicos del alojamiento se conservan según la política de Vercel.
+        Tu perfil queda en tu dispositivo hasta que lo borres en «Mi
+        perfil», apagues el guardado o borres los datos del navegador. Tus
+        portales existen solo mientras tienes la página abierta. Tu elección
+        de cookies queda en tu dispositivo hasta que la cambies o borres los
+        datos del navegador. Los registros técnicos del alojamiento se
+        conservan según la política de Vercel.
       </p>
 
       <h2>Tus derechos (UE)</h2>
@@ -121,13 +125,15 @@ export default function PrivacidadPage() {
       <div className="card">
         <ul>
           <li>
-            <strong>Borrar tus datos:</strong> no hay cuenta que borrar ni
-            perfil guardado que eliminar; basta cerrar o recargar la página y
-            lo que hubieras rellenado desaparece.
+            <strong>Borrar tus datos:</strong> no hay cuenta que borrar. Tu
+            perfil guardado en el dispositivo se elimina con el botón «Borrar
+            perfil guardado» de «Mi perfil» (o apagando el guardado), y los
+            portales desaparecen al cerrar o recargar la página.
           </li>
           <li>
             <strong>Ver y corregir tus datos:</strong> en «Mi perfil» ves y
-            cambias en cualquier momento los valores de esa visita.
+            cambias en cualquier momento tus valores; si el guardado está
+            encendido, el cambio se guarda en tu dispositivo al momento.
           </li>
           <li>
             <strong>Cookies:</strong> cambia tu elección cuando quieras desde

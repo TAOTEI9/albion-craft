@@ -38,9 +38,9 @@ export default function TerminosPage() {
       <ul>
         <li>
           No hay registro ni acceso con correo: entras directo. Los datos que
-          rellenas (niveles, foco, lugar de crafteo o tu HO) no se guardan;
-          valen solo para esa visita y al recargar vuelven los valores por
-          defecto.
+          rellenas (niveles, foco, lugar de crafteo o tu HO) se guardan solo
+          en tu dispositivo para tu próxima visita, si no apagas el guardado
+          en «Mi perfil»; nunca en una cuenta ni en un servidor.
         </li>
         <li>
           Nunca te pediremos tu contraseña del juego ni acceso a tu cuenta de
