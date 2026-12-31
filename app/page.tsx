@@ -1022,7 +1022,7 @@ export default function Home() {
           </div>
 
           <div className="card buscador">
-            <label htmlFor="buscador-item">Buscar objeto (T4–T8)</label>
+            <label htmlFor="buscador-item">Buscar objeto (T1–T8)</label>
             <input id="buscador-item" type="search" value={busqueda} placeholder="espada ancha t6.2…  (pulsa /)"
               onChange={(e) => alEscribirBusqueda(e.target.value)} autoComplete="off" />
             {buscando && <p className="muted">Buscando…</p>}

@@ -53,9 +53,9 @@ function normalizarFiltros(body: Record<string, unknown>, query: URLSearchParams
   const leer = (clave: string) => query.get(clave) ?? f[clave];
 
   const tiersRaw = leer("tiers");
-  const tiers = (Array.isArray(tiersRaw) ? tiersRaw : String(tiersRaw ?? "4,5,6,7,8").split(","))
+  const tiers = (Array.isArray(tiersRaw) ? tiersRaw : String(tiersRaw ?? "1,2,3,4,5,6,7,8").split(","))
     .map(Number)
-    .filter((t) => t >= 4 && t <= 8);
+    .filter((t) => t >= 1 && t <= 8);
 
   const numero = (v: unknown, def: number, min: number, max: number) => {
     const n = Number(v);
@@ -96,7 +96,7 @@ function normalizarFiltros(body: Record<string, unknown>, query: URLSearchParams
   }
 
   return {
-    tiers: tiers.length ? tiers : [4, 5, 6, 7, 8],
+    tiers: tiers.length ? tiers : [1, 2, 3, 4, 5, 6, 7, 8],
     enchantMax: numero(leer("enchantMax"), 2, 0, 4),
     edadMaxHoras: edadRaw === null || edadRaw === undefined ? (edadPerfil > 0 ? edadPerfil : null) : Number(edadRaw) > 0 ? Number(edadRaw) : null,
     modoVenta: leer("modoVenta") === "instantanea" ? "instantanea" : "orden",

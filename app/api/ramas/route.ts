@@ -48,6 +48,7 @@ const FAMILIAS_COMIDA: { valor: string; nombre: string }[] = [
   { valor: "roasts", nombre: "Asados" },
   { valor: "ingredientes", nombre: "Ingredientes (pan, manteca)" },
   { valor: "alcohol", nombre: "Alcoholes" },
+  { valor: "bait", nombre: "Cebos de pesca" },
 ];
 
 // Un Brewer por tipo de poción.

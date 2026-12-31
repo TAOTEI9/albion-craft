@@ -19,7 +19,11 @@
 //
 // Solo se incluyen objetos crafteables/refinables T4-T8 con categoría de
 // crafteo (armas, armaduras, off-hands, capas, bolsas, herramientas, equipo
-// de recolección, comida, pociones y refinados), expandiendo encantamientos
+// de recolección, comida, pociones y refinados), más los consumibles
+// T1-T3 (comida y pociones) y los cebos de pesca T1/T3/T5, que no traen
+// craftingcategory en el archivo pero se cocinan como comida (bono de
+// Caerleon) y se venden por miles al día: dejarlos fuera escondía, p. ej.,
+// el cebo extravagante T3. Se expanden encantamientos
 // .1-.4 como variantes con id estilo AODP (T4_MAIN_SWORD@1,
 // T4_METALBAR_LEVEL1@1). Se excluye la carnicería (meat_*): es otro sistema
 // (butcher, sin retorno de materiales).
@@ -140,7 +144,8 @@ async function main() {
     const receta = elegirReceta(recetaRaw);
     if (!receta) return null;
     const baseId = it["@uniquename"];
-    const categoria = it["@craftingcategory"];
+    // Los cebos no traen craftingcategory: se cocinan, categoría comida.
+    const categoria = it["@craftingcategory"] ?? (baseId.includes("FISHINGBAIT") ? "food" : undefined);
     const cantidadCraft = Math.max(1, numero(receta["@amountcrafted"], 1));
     const materiales = comoArray(receta.craftresource).map((m) => {
       const nombre = m["@uniquename"];
@@ -204,10 +209,13 @@ async function main() {
 
   const items = [];
   for (const it of todos) {
-    const categoria = it["@craftingcategory"];
+    const esCebo = it["@uniquename"].includes("FISHINGBAIT");
+    const categoria = it["@craftingcategory"] ?? (esCebo ? "food" : undefined);
     const tier = numero(it["@tier"], 0);
     if (!categoria || !it.craftingrequirements) continue;
-    if (tier < 4 || tier > 8) continue;
+    // T4-T8 todo; T1-T3 solo consumibles (comida/pociones) y cebos.
+    if (tier > 8) continue;
+    if (tier < 4 && !esCebo && categoria !== "food" && categoria !== "potion") continue;
     if (categoria.startsWith("meat_")) continue; // carnicería, fuera del ranking
     if (it["@uniquename"].includes("PROTOTYPE")) continue; // sin mercado, no lanzados
     const enchantBase = numero(it["@enchantmentlevel"], 0);

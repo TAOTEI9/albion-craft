@@ -350,6 +350,7 @@ details.card[open] > *:not(summary) { animation: aparecer .2s ease both; }
 
 /* Colores por tier y encantamiento */
 .tier { border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; font-size: .78rem; white-space: nowrap; }
+.tier-t1 { color: #b8b8b8; } .tier-t2 { color: #d8c9a3; } .tier-t3 { color: #a8d8a8; }
 .tier-t4 { color: #8fd18b; } .tier-t5 { color: #7ec8e3; }
 .tier-t6 { color: #c39bd3; } .tier-t7 { color: #f0a35e; } .tier-t8 { color: #ffd75e; }
 .tier.enc-1 { box-shadow: 0 0 6px rgba(126, 200, 227, .45); }

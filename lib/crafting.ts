@@ -433,7 +433,9 @@ export function bonusProduccion(
   zona: ZonaResuelta = { zona: null, bioma: null, calidad: null, aviso: null },
 ): BonusProduccion {
   const diario = bonoDiario.find((b) => b.categoria === item.categoria)?.valor ?? 0;
-  const foco = conFoco ? 59 : 0;
+  // Sin coste de foco en el archivo (cebos) no hay retorno de foco gratis:
+  // se calcula sin foco aunque el perfil lo tenga activado.
+  const foco = conFoco && item.focoBase > 0 ? 59 : 0;
   let base = 0;
   let especialidad = 0;
   let ciudadCrafteo = "";
@@ -510,6 +512,7 @@ const FAMILIAS_SPEC: Record<string, string[]> = {
   roasts: ["roasts"], asados: ["roasts"], asado: ["roasts"],
   ingredientes: ["bread", "butter", "other"],
   alcohol: ["alcohol"], alcoholes: ["alcohol"],
+  bait: ["bait"], cebos: ["bait"], cebo: ["bait"],
   heal: ["heal"], energy: ["energy"], poison: ["poison"], berserk: ["berserk"],
   lava: ["lava"], tornado: ["tornado"], gather: ["gather"], lifeward: ["lifeward"],
   acid: ["acid"], cleanse: ["cleanse"], calming: ["calming"],
@@ -633,7 +636,7 @@ export function puntosCalidad(item: ItemCraft, niveles: NivelRama[], conFoco: bo
       hermanas += 0.75 * nivel.nivelSpec;
     }
   }
-  const foco = conFoco ? 50 : 0;
+  const foco = conFoco && item.focoBase > 0 ? 50 : 0;
   return { total: maestria + especializacion + hermanas + foco, maestria, especializacion, hermanas, foco };
 }
 
