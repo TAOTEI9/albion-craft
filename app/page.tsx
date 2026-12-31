@@ -642,7 +642,7 @@ type CalculoBuscado = {
 };
 
 export default function Home() {
-  const [tab, setTab] = useState<"craftear" | "estudiar" | "rutas" | "perfil">("craftear");
+  const [tab, setTab] = useState<"craftear" | "plan-dia" | "estudiar" | "rutas" | "perfil">("craftear");
   const [perfil, setPerfil] = useState<Perfil>(PERFIL_POR_DEFECTO);
   const [aviso, setAviso] = useState("");
   const [resultados, setResultados] = useState<Resultado[]>([]);
@@ -886,16 +886,328 @@ export default function Home() {
         </section>
       )}
 
+      {tab === "plan-dia" && <PlanDia perfil={perfil} />}
       {tab === "estudiar" && <Estudiar perfil={perfil} />}
       {tab === "rutas" && <Rutas perfil={perfil} />}
       {tab === "perfil" && <PerfilTab perfil={perfil} setPerfil={setPerfil} setAviso={setAviso} alGuardar={(p) => cargarRanking(p, orden)} />}
 
       <nav className="tabs">
-        {([["craftear", "Qué craftear"], ["estudiar", "Estudiar"], ["rutas", "Rutas"], ["perfil", "Mi perfil"]] as const).map(([id, nombre]) => (
+        {([["craftear", "Qué craftear"], ["plan-dia", "Plan del día"], ["estudiar", "Estudiar"], ["rutas", "Rutas"], ["perfil", "Mi perfil"]] as const).map(([id, nombre]) => (
           <button key={id} className={tab === id ? "activa" : ""} onClick={() => setTab(id)}>{nombre}</button>
         ))}
       </nav>
     </main>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Plan del día: combina 3-5 objetos del top según specs, capital y foco,
+// sin saturar el volumen diario de cada mercado, y da la ruta de compra
+// por ciudades. Solo sesión, no se guarda nada.
+// ---------------------------------------------------------------------------
+
+type ItemPlanDia = {
+  r: Resultado;
+  unidades: number;
+  inversion: number;
+  foco: number;
+  beneficio: number;
+  ingresos: number;
+  reparto: { ciudad: string; unidades: number; precio: number; ingresoNeto: number; volumen: number }[];
+  lineas: LineaCompra[];
+};
+
+type ParadaCompra = {
+  ciudad: string;
+  lineas: (LineaCompra & { para: string })[];
+  subtotal: number;
+  minutosDesdeAnterior: number | null;
+  rojas: number;
+};
+
+function PlanDia({ perfil }: { perfil: Perfil }) {
+  const [plata, setPlata] = useState(perfil.capital);
+  const [conFoco, setConFoco] = useState(perfil.usarFoco);
+  const [foco, setFoco] = useState(perfil.focoDisponible);
+  const [estado, setEstado] = useState("");
+  const [items, setItems] = useState<ItemPlanDia[]>([]);
+  const [paradas, setParadas] = useState<ParadaCompra[]>([]);
+  const [base, setBase] = useState("");
+  const [copiado, setCopiado] = useState("");
+  const [generando, setGenerando] = useState(false);
+
+  const generar = async () => {
+    const capital = Math.max(0, Math.floor(plata) || 0);
+    const focoDisp = conFoco ? Math.max(0, Math.floor(foco) || 0) : 0;
+    if (capital <= 0) { setEstado("Pon la plata que quieres invertir."); return; }
+    setGenerando(true);
+    setEstado("Leyendo el top de hoy con tus specs…");
+    try {
+      const perfilPlan: Perfil = { ...perfil, capital, usarFoco: conFoco, focoDisponible: focoDisp };
+      const resp = await fetch("/api/ranking", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ perfil: perfilPlan, filtros: { orden: "potencialDiario", limite: 100, soloRentables: true } }),
+      });
+      const d = await resp.json();
+      if (!resp.ok || !d.ok) throw new Error(d.error ?? resp.status);
+      const candidatos = (d.resultados as Resultado[])
+        .filter((r) => r.beneficioUnidad > 0 && !r.venta.precioSinValidar && (r.volumenTotalMercados ?? 0) >= 5)
+        .map((r) => {
+          // Mercados donde vender hoy sin saturar: precio fresco, rentable
+          // ahí y con volumen diario registrado; tope = ese volumen.
+          const mercados = (r.mercadosVenta ?? [])
+            .filter((m) => !m.precioViejo && m.ingresoNeto > r.costeUnidad)
+            .map((m) => ({
+              ciudad: m.ciudad, precio: m.precio, ingresoNeto: m.ingresoNeto,
+              volumen: r.volumenPorMercado?.find((v) => v.ciudad === m.ciudad)?.volumenDiario
+                ?? (m.ciudad === r.venta.ciudad ? r.volumenDiario ?? 0 : 0),
+            }))
+            .filter((m) => m.volumen >= 1)
+            .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
+          const maxUnidades = mercados.reduce((s, m) => s + Math.floor(m.volumen), 0);
+          // Eficiencia: beneficio por fracción de capital (y de foco)
+          // consumida; así compiten en igualdad comida barata y equipo caro.
+          const recurso = r.costeUnidad / capital + (conFoco && focoDisp > 0 ? r.focoReal / focoDisp : 0);
+          const score = recurso > 0 ? r.beneficioUnidad / recurso : 0;
+          const lote = Math.max(1, r.cantidadCraft ?? 1);
+          const lotesPosibles = Math.max(1, Math.floor(Math.min(maxUnidades, capital / Math.max(1, r.costeUnidad)) / lote));
+          return { r, mercados, maxUnidades, score, lote, paso: lote * Math.max(1, Math.floor(lotesPosibles / 40)), unidades: 0 };
+        })
+        .filter((c) => c.maxUnidades >= c.lote && c.score > 0)
+        .sort((a, b) => b.score - a.score);
+      if (!candidatos.length) {
+        setItems([]); setParadas([]);
+        setEstado("Hoy no sale un plan rentable con esos datos. Revisa specs, capital o edad de precios en Mi perfil.");
+        return;
+      }
+
+      // Asignación voraz por lotes: en cada paso entra el lote que más
+      // beneficio da por capital/foco. Tope por objeto (45% del capital
+      // y del foco) para diversificar en 3-5 objetos y no depender de un
+      // solo mercado; máximo 5 objetos distintos. Sin tope, con foco el
+      // plan salía de 1-2 objetos y el resto de plata quedaba sin usar.
+      let capitalLibre = capital;
+      let focoLibre = focoDisp;
+      let progreso = true;
+      while (progreso) {
+        progreso = false;
+        const elegidos = candidatos.filter((c) => c.unidades > 0).length;
+        for (const c of candidatos) {
+          if (c.unidades === 0 && elegidos >= 5) continue;
+          const paso = Math.min(c.paso, c.maxUnidades - c.unidades);
+          if (paso < c.lote) continue;
+          const coste = c.r.costeUnidad * paso;
+          const focoPaso = conFoco ? c.r.focoReal * paso : 0;
+          if (coste > capitalLibre || focoPaso > focoLibre) continue;
+          if (candidatos.length >= 3 && (
+            c.r.costeUnidad * (c.unidades + paso) > capital * 0.45 ||
+            (conFoco && c.r.focoReal * (c.unidades + paso) > focoDisp * 0.45)
+          )) continue;
+          c.unidades += paso;
+          capitalLibre -= coste;
+          focoLibre -= focoPaso;
+          progreso = true;
+          break; // reevaluar desde el más eficiente
+        }
+      }
+
+      // Cifras finales con la lista neta real (calcularPlan); si la compra
+      // neta se pasa de capital/foco, se recortan lotes del menos eficiente.
+      const elegidos = candidatos.filter((c) => c.unidades > 0);
+      const construir = (): ItemPlanDia[] => elegidos.filter((c) => c.unidades > 0).map((c) => {
+        const plan = calcularPlan(c.r, c.unidades);
+        let quedan = plan.unidades;
+        const reparto: ItemPlanDia["reparto"] = [];
+        for (const m of c.mercados) {
+          if (quedan <= 0) break;
+          const u = Math.min(quedan, Math.floor(m.volumen));
+          if (u > 0) { reparto.push({ ciudad: m.ciudad, unidades: u, precio: m.precio, ingresoNeto: m.ingresoNeto, volumen: m.volumen }); quedan -= u; }
+        }
+        if (quedan > 0 && reparto.length) reparto[reparto.length - 1].unidades += quedan;
+        const ingresos = reparto.reduce((s, x) => s + x.unidades * x.ingresoNeto, 0);
+        return {
+          r: c.r, unidades: plan.unidades, inversion: plan.inversion,
+          foco: conFoco ? plan.focoTotal : 0, ingresos,
+          beneficio: ingresos - plan.inversion, reparto, lineas: plan.lineas,
+        };
+      });
+      let finales = construir();
+      let guard = 0;
+      while (guard++ < 500 && finales.length &&
+        (finales.reduce((s, i) => s + i.inversion, 0) > capital ||
+          (conFoco && finales.reduce((s, i) => s + i.foco, 0) > focoDisp))) {
+        const peor = [...elegidos].filter((c) => c.unidades > 0).sort((a, b) => a.score - b.score)[0];
+        if (!peor) break;
+        peor.unidades = Math.max(0, peor.unidades - peor.lote);
+        finales = construir();
+      }
+      finales = finales.filter((i) => i.beneficio > 0);
+      if (!finales.length) {
+        setItems([]); setParadas([]);
+        setEstado("Con esa plata/foco no sale un plan rentable hoy.");
+        return;
+      }
+
+      // Ruta de compra: materiales de todo el plan agrupados por ciudad,
+      // ordenados por cercanía desde la ciudad de crafteo más repetida.
+      const conteoCrafteo = new Map<string, number>();
+      for (const i of finales) conteoCrafteo.set(i.r.ciudadCrafteo, (conteoCrafteo.get(i.r.ciudadCrafteo) ?? 0) + 1);
+      const ciudadBase = [...conteoCrafteo.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      const porCiudad = new Map<string, Map<string, LineaCompra & { para: string }>>();
+      for (const i of finales) {
+        for (const l of i.lineas) {
+          if (!porCiudad.has(l.ciudad)) porCiudad.set(l.ciudad, new Map());
+          const mapa = porCiudad.get(l.ciudad)!;
+          const previa = mapa.get(l.id);
+          if (previa) {
+            previa.compra += l.compra; previa.bruta += l.bruta;
+            previa.retornoEsperado += l.retornoEsperado; previa.subtotal += l.subtotal;
+          } else {
+            mapa.set(l.id, { ...l, para: `${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""}` });
+          }
+        }
+      }
+      const tiempo = async (desde: string, hasta: string) => {
+        if (desde === hasta) return { minutos: 0, rojas: 0 };
+        try {
+          const r = await fetch(`/api/routes?origen=${encodeURIComponent(desde)}&destino=${encodeURIComponent(hasta)}&modo=segura&velocidad=normal`);
+          const datos = await r.json();
+          return datos?.ok && datos.ruta?.resumen
+            ? { minutos: datos.ruta.resumen.minutosEstimados as number, rojas: datos.ruta.resumen.zonasRojasONegras as number }
+            : null;
+        } catch { return null; }
+      };
+      const pendientes = new Set(porCiudad.keys());
+      const ordenadas: ParadaCompra[] = [];
+      let actual = ciudadBase;
+      while (pendientes.size) {
+        let mejor: string | null = null;
+        let mejorTiempo: { minutos: number; rojas: number } | null = null;
+        for (const ciudad of pendientes) {
+          const t = await tiempo(actual, ciudad);
+          if (t && (!mejorTiempo || t.minutos < mejorTiempo.minutos)) { mejor = ciudad; mejorTiempo = t; }
+        }
+        const ciudad = mejor ?? [...pendientes][0];
+        const lineas = [...porCiudad.get(ciudad)!.values()];
+        ordenadas.push({
+          ciudad, lineas,
+          subtotal: lineas.reduce((s, l) => s + l.subtotal, 0),
+          minutosDesdeAnterior: mejorTiempo ? mejorTiempo.minutos : null,
+          rojas: mejorTiempo?.rojas ?? 0,
+        });
+        pendientes.delete(ciudad);
+        actual = ciudad;
+      }
+
+      setBase(ciudadBase);
+      setItems(finales);
+      setParadas(ordenadas);
+      setCopiado("");
+      setEstado(`Precios leídos a las ${new Date(d.preciosLeidosEn ?? d.generadoEn).toLocaleTimeString("es-ES")}. Cantidades según volumen de venta de un día en cada mercado.`);
+    } catch (e) {
+      setEstado(`Error: ${(e as Error).message}`);
+    }
+    setGenerando(false);
+  };
+
+  const inversionTotal = items.reduce((s, i) => s + i.inversion, 0);
+  const beneficioTotal = items.reduce((s, i) => s + i.beneficio, 0);
+  const focoTotal = items.reduce((s, i) => s + i.foco, 0);
+  const minutosRuta = paradas.every((p) => p.minutosDesdeAnterior !== null)
+    ? paradas.reduce((s, p) => s + (p.minutosDesdeAnterior ?? 0), 0) : null;
+
+  const copiar = async () => {
+    const txt: string[] = [
+      `Plan del día: invertir ${fmt(inversionTotal)} · beneficio esperado +${fmt(beneficioTotal)}${conFoco ? ` · foco ${fmt(focoTotal)}` : ""}`,
+      "",
+      ...items.map((i) =>
+        `${fmt(i.unidades)}× ${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""} · craftear en ${i.r.ciudadCrafteo} · vender ${i.reparto.map((x) => `${fmt(x.unidades)} en ${etiquetaVenta({ ciudad: x.ciudad })} a ${fmt(x.precio)}`).join(", ")} · inversión ${fmt(i.inversion)} · beneficio +${fmt(i.beneficio)}`),
+      "",
+      `Ruta de compra (empieza en ${base}):`,
+    ];
+    paradas.forEach((p, idx) => {
+      txt.push(`${idx + 1}. ${p.ciudad}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija a montura)"} · subtotal ${fmt(p.subtotal)}`);
+      for (const l of p.lineas) {
+        txt.push(`   [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo" : ""}) = ${fmt(l.subtotal)}`);
+      }
+    });
+    txt.push("", "Cantidades netas tras retorno esperado. Precios de AODP: confírmalos en el juego.");
+    try { await navigator.clipboard.writeText(txt.join("\n")); setCopiado("Plan copiado."); }
+    catch { setCopiado("No se pudo copiar."); }
+  };
+
+  return (
+    <section>
+      <h2>Plan del día</h2>
+      <p className="muted pequeno">Combina 3-5 objetos del top según tus specs, tu plata{conFoco ? " y tu foco" : ""}, sin saturar lo que se vende al día en cada mercado.</p>
+      {perfil.niveles.length === 0 && <div className="aviso">⚠️ Sin specs en Mi perfil: calculado a nivel 0. Rellénalas para un plan a tu medida.</div>}
+      <label>Plata a invertir</label>
+      <input type="number" min={0} value={plata} onChange={(e) => setPlata(Number(e.target.value))} />
+      <label><input type="checkbox" checked={conFoco} onChange={(e) => setConFoco(e.target.checked)} /> Usar foco</label>
+      {conFoco && (<>
+        <label>Foco disponible</label>
+        <input type="number" min={0} value={foco} onChange={(e) => setFoco(Number(e.target.value))} />
+      </>)}
+      <button disabled={generando} onClick={generar}>{generando ? "Generando…" : "Generar mi plan"}</button>
+      {estado && <p className="muted">{estado}</p>}
+      {items.length > 0 && (
+        <>
+          <div className="cifras">
+            <span className="principal cifra-pos"><small>Beneficio esperado</small><strong className="pos">+{fmt(beneficioTotal)}</strong></span>
+            <span><small>Inversión</small><strong className="dorado">{fmt(inversionTotal)}</strong></span>
+            {conFoco && <span><small>Foco</small><strong className="dorado">{fmt(focoTotal)}</strong></span>}
+            <span><small>Ruta de compra</small><strong className="dorado">{minutosRuta !== null ? `~${fmt(minutosRuta)} min` : `${paradas.length} ciudades`}</strong></span>
+          </div>
+          {inversionTotal < plata * 0.9 && (
+            <p className="muted pequeno">Sobran {fmt(plata - inversionTotal)} sin invertir: {conFoco && focoTotal > foco * 0.9 ? "limita el foco" : "limita lo que se vende al día"}.</p>
+          )}
+          {items.map((i) => (
+            <div className="card objeto" key={i.r.id}>
+              <div className="objeto-titulo">
+                <IconoObjeto id={i.r.id} nombre={i.r.nombreEs || i.r.nombre} tam={44} />
+                <span className="objeto-info">
+                  <strong>{fmt(i.unidades)}× {i.r.nombreEs || i.r.nombre}</strong> <span className="tier">T{i.r.tier}{i.r.enchant ? `.${i.r.enchant}` : ""}</span><br />
+                  <span className="pos beneficio">+{fmt(i.beneficio)}</span>
+                  <span className="muted"> · inversión {fmt(i.inversion)}{conFoco && <> · foco {fmt(i.foco)}</>}</span>
+                </span>
+              </div>
+              <p className="muted">
+                Craftear en <strong>{i.r.ciudadCrafteo}</strong> (retorno {(i.r.retorno * 100).toFixed(1)}%) · vender{" "}
+                {i.reparto.map((x, j) => (
+                  <span key={x.ciudad}>{j > 0 && ", "}<strong>{fmt(x.unidades)} en {etiquetaVenta({ ciudad: x.ciudad })}</strong> a {fmt(x.precio)} <span className="pequeno">({fmt(x.volumen)}/día)</span></span>
+                ))}
+                {(i.r.venta.avisoMercadoFino ?? i.r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino, capado</span></>}
+              </p>
+              {i.reparto.some((x) => x.ciudad === "Black Market") && <div className="aviso">⚠️ Black Market: transporte a Caerleon por zonas rojas (full loot).</div>}
+            </div>
+          ))}
+          <h3>Ruta de compra</h3>
+          <p className="muted pequeno">Empieza en <strong>{base}</strong>. Cantidades netas tras retorno.</p>
+          {paradas.map((p, idx) => (
+            <div className="card" key={p.ciudad}>
+              <div className="row">
+                <strong>{idx + 1}. {p.ciudad}</strong>
+                <span className="muted">
+                  {p.minutosDesdeAnterior !== null
+                    ? p.minutosDesdeAnterior === 0 ? "estás aquí" : `~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? ` · ${p.rojas} rojas` : ""}`
+                    : "sin ruta fija"}
+                  {" · "}<strong className="dorado">{fmt(p.subtotal)}</strong>
+                </span>
+              </div>
+              {p.lineas.map((l) => (
+                <div className="muted" key={l.id}>
+                  <strong className="dorado">A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}) = {fmt(l.subtotal)}
+                </div>
+              ))}
+            </div>
+          ))}
+          <div className="row">
+            <button className="secundario" onClick={copiar}>Copiar plan y ruta</button>
+            {copiado && <span className="muted">{copiado}</span>}
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
