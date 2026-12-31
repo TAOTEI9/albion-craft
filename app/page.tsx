@@ -129,12 +129,6 @@ type LineaCompra = {
   retornable: boolean; artefacto: boolean;
 };
 
-// Umbral «no compensa el viaje»: si el ahorro de comprar en otra ciudad
-// es menor del 5% de lo que costaría en la ciudad base, o rinde menos de
-// 5.000 plata por minuto de viaje (ida y vuelta), se recomienda comprar
-// en la base. Son valores orientativos y se muestran en la interfaz.
-const AHORRO_MIN_PCT = 0.05;
-const PLATA_POR_MINUTO_MIN = 5000;
 const CIUDADES_COMPRA = ["Bridgewatch", "Fort Sterling", "Lymhurst", "Martlock", "Thetford", "Caerleon", "Brecilien"];
 
 function calcularPlan(r: Resultado, unidadesPedidas: number, ciudadBase: string | null = null) {
@@ -187,10 +181,8 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   // mejor opción actual; al teclear cantidades pasa a manual.
   const [repartoManual, setRepartoManual] = useState<Record<string, number> | null>(null);
   // Comprar todo en la ciudad base en vez de en la más barata de cada
-  // material (solo sesión). viajes: tiempo estimado base→ciudad según
-  // el grafo de rutas (modo segura, montura normal), null = sin ruta.
+  // material (solo sesión).
   const [compraEnBase, setCompraEnBase] = useState(false);
-  const [viajes, setViajes] = useState<Record<string, { minutos: number; zonas: number; rojas: number } | null>>({});
   useEffect(() => { setRepartoManual(null); setCompraEnBase(false); }, [r.id]);
 
   // Modo «con mi capital y foco»: máximo viable y qué limita.
@@ -214,7 +206,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const unidadesPlan = modo === "auto" ? unidadesAuto : Math.max(0, Math.floor(cantidad) || 0);
   const planOptimo = calcularPlan(r, unidadesPlan);
 
-  // --- Viajes de compra ----------------------------------------------------
+  // --- Ciudad base para comprar todo en un sitio ---------------------------
   // Ciudad base: la de crafteo si es ciudad con mercado y tiene precio
   // de todos los materiales; si no (p. ej. pociones en Brecilien sin
   // precio del ingrediente raro ahí), la ciudad única más barata para
@@ -243,53 +235,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   const plan = compraEnBase && planBase ? planBase : planOptimo;
   const lineasPrecioViejo = plan.lineas.filter((l) => esPrecioViejo(l.edadHoras));
 
-  // Por cada ciudad externa del plan óptimo: ahorro frente a comprar eso
-  // mismo en la base y tiempo de viaje ida y vuelta.
-  const ciudadesExternas = [...new Set(planOptimo.lineas.map((l) => l.ciudad).filter((c) => c !== ciudadBase))];
-  const claveViajes = `${ciudadBase}|${ciudadesExternas.join(",")}`;
-  useEffect(() => {
-    let cancelado = false;
-    for (const ciudad of ciudadesExternas) {
-      if (viajes[`${ciudadBase}->${ciudad}`] !== undefined) continue;
-      fetch(`/api/routes?origen=${encodeURIComponent(ciudadBase)}&destino=${encodeURIComponent(ciudad)}&modo=segura&velocidad=normal`)
-        .then((res) => res.json())
-        .then((datos) => {
-          if (cancelado) return;
-          const valor = datos?.ok && datos.ruta?.resumen
-            ? { minutos: datos.ruta.resumen.minutosEstimados as number, zonas: datos.ruta.resumen.zonas as number, rojas: datos.ruta.resumen.zonasRojasONegras as number }
-            : null;
-          setViajes((prev) => ({ ...prev, [`${ciudadBase}->${ciudad}`]: valor }));
-        })
-        .catch(() => { if (!cancelado) setViajes((prev) => ({ ...prev, [`${ciudadBase}->${ciudad}`]: null })); });
-    }
-    return () => { cancelado = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [claveViajes]);
-
-  const desvios = ciudadesExternas.map((ciudad) => {
-    const lineas = planOptimo.lineas.filter((l) => l.ciudad === ciudad);
-    let costeBase: number | null = 0;
-    for (const l of lineas) {
-      const p = r.materiales.find((m) => m.id === l.id)?.preciosPorCiudad?.find((x) => x.ciudad === ciudadBase);
-      if (!p) { costeBase = null; break; }
-      costeBase += l.compra * p.precio;
-    }
-    const costeFuera = lineas.reduce((s, l) => s + l.subtotal, 0);
-    const ahorro = costeBase !== null ? costeBase - costeFuera : null;
-    const viaje = viajes[`${ciudadBase}->${ciudad}`];
-    const minutosIdaVuelta = viaje ? viaje.minutos * 2 : null;
-    const plataPorMinuto = ahorro !== null && minutosIdaVuelta ? ahorro / minutosIdaVuelta : null;
-    const noCompensa = ahorro !== null && (
-      ahorro <= 0
-      || (costeBase !== null && costeBase > 0 && ahorro < AHORRO_MIN_PCT * costeBase)
-      || (plataPorMinuto !== null && plataPorMinuto < PLATA_POR_MINUTO_MIN)
-    );
-    return { ciudad, lineas, costeFuera, costeBase, ahorro, viaje, minutosIdaVuelta, plataPorMinuto, noCompensa };
-  });
-  const ahorroTotalDesvios = desvios.every((d) => d.ahorro !== null)
-    ? desvios.reduce((s, d) => s + (d.ahorro ?? 0), 0) : null;
-  const minutosTotalViajes = desvios.every((d) => d.minutosIdaVuelta !== null)
-    ? desvios.reduce((s, d) => s + (d.minutosIdaVuelta ?? 0), 0) : null;
+  const hayCompraFueraDeBase = planOptimo.lineas.some((l) => l.ciudad !== ciudadBase);
 
   // --- Reparto de venta entre mercados -------------------------------------
   // Todas las ciudades + Black Market con su precio (orden en ciudades,
@@ -372,12 +318,6 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
         (l.retornable
           ? ` (necesita ${fmt(l.bruta)} en total, retorno esperado ${fmt(l.retornoEsperado)})`
           : ` (sin retorno${l.artefacto ? ", artefacto" : ""})`),
-      );
-    }
-    if (desvios.length > 0 && !compraEnBase) {
-      lineasTxt.push(
-        "",
-        `Viajes de compra (base: ${ciudadBase}): ${desvios.map((d) => `${d.ciudad}${d.minutosIdaVuelta !== null ? ` ~${fmt(d.minutosIdaVuelta)} min ida y vuelta` : " sin ruta a montura"}${d.ahorro !== null ? `, ahorras ${fmt(d.ahorro)}${d.noCompensa ? " (no compensa el viaje)" : ""}` : ""}`).join(" · ")}${ahorroTotalDesvios !== null ? ` · ahorro total frente a comprar todo en ${ciudadBase}: ${fmt(ahorroTotalDesvios)}` : ""}${minutosTotalViajes !== null ? ` · tiempo total estimado ~${fmt(minutosTotalViajes)} min` : ""}.`,
       );
     }
     if (compraEnBase && planBase) {
@@ -478,48 +418,16 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
           {sumaReparto !== plan.unidades && (
             <div className="aviso">⚠️ Reparto {fmt(sumaReparto)} ≠ plan {fmt(plan.unidades)} ud. Pulsa «Ajustar al total».</div>
           )}
-          <h3>Viajes de compra</h3>
-          {desvios.length === 0 ? (
-            <p className="muted">Todo en {ciudadBase}: sin viajes.</p>
-          ) : (
-            <>
-              <p className="muted">Base <strong>{ciudadBase}</strong>{ahorroTotalDesvios !== null && <> · comprar fuera ahorra <strong className="pos">{fmt(ahorroTotalDesvios)}</strong></>}{minutosTotalViajes !== null && <> · ~{fmt(minutosTotalViajes)} min de viaje</>}</p>
-              {desvios.map((d) => (
-                <div className="reparto-fila" key={d.ciudad}>
-                  <span className="reparto-info">
-                    <strong>{d.ciudad}</strong> · {d.lineas.map((l) => l.nombre).join(", ")}: {fmt(d.costeFuera)}
-                    {d.costeBase !== null
-                      ? <> · ahorras <strong className="pos">{fmt(d.ahorro ?? 0)}</strong>{d.costeBase > 0 && <> ({(((d.ahorro ?? 0) / d.costeBase) * 100).toFixed(1)}%)</>}</>
-                      : <> · sin precio en {ciudadBase}</>}
-                    <br />
-                    <span className="muted">
-                      {d.viaje === undefined
-                        ? "calculando viaje…"
-                        : d.viaje === null
-                          ? "sin ruta a montura"
-                          : `~${fmt(d.minutosIdaVuelta ?? 0)} min ida/vuelta${d.viaje.rojas > 0 ? ` · ${d.viaje.rojas} zonas rojas` : ""}${d.plataPorMinuto !== null ? ` · ${fmt(d.plataPorMinuto)}/min` : ""}`}
-                      {d.noCompensa && <> · <span className="alerta-inline">⚠️ <strong>no compensa: en {ciudadBase} +{fmt(d.ahorro ?? 0)}</strong></span></>}
-                    </span>
-                  </span>
-                </div>
-              ))}
-              <div className="plan-modos">
-                {planBase ? (
-                  compraEnBase ? (
-                    <button className="secundario" onClick={() => setCompraEnBase(false)}>Volver a comprar en la ciudad más barata</button>
-                  ) : (
-                    <button className="secundario" onClick={() => setCompraEnBase(true)}>
-                      Comprar todo en {ciudadBase} (+{fmt(planBase.costeCompra - planOptimo.costeCompra)}, sin viajes)
-                    </button>
-                  )
-                ) : (
-                  <span className="muted">Sin precio en {ciudadBase}: {sinPrecioEnBase.map((m) => nombreMaterial(m.id, m.nombreEs)).join(", ")}.</span>
-                )}
-              </div>
-              {compraEnBase && planBase && (
-                <div className="aviso">Todo en {ciudadBase}: +{fmt(planBase.costeCompra - planOptimo.costeCompra)}, sin viajes.</div>
+          {hayCompraFueraDeBase && planBase && (
+            <div className="plan-modos">
+              {compraEnBase ? (
+                <button className="secundario" onClick={() => setCompraEnBase(false)}>Volver a comprar en la ciudad más barata</button>
+              ) : (
+                <button className="secundario" onClick={() => setCompraEnBase(true)}>
+                  Comprar todo en {ciudadBase} (+{fmt(planBase.costeCompra - planOptimo.costeCompra)}, sin viajes)
+                </button>
               )}
-            </>
+            </div>
           )}
           <h3>Lista de compra por ciudad</h3>
           {[...porCiudad.entries()].map(([ciudad, ls]) => (
