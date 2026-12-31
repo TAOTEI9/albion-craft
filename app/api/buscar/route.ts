@@ -256,7 +256,7 @@ export async function POST(req: Request) {
       mercadosVentaReparto: undefined,
       materiales: conVolumen.materiales.map((m) => ({
         ...m,
-        nombreEs: ITEM_POR_ID.get(m.id)?.nombreEs ?? null,
+        nombreEs: m.nombreEs ?? ITEM_POR_ID.get(m.id)?.nombreEs ?? null,
       })),
       encantar: (() => {
         const comp = compararEncantar(item, conVolumen, preciosResultado.precios, perfil, { ...opciones, edadMaxHoras: edadUsada });
