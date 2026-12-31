@@ -13,6 +13,7 @@ import {
 import AdSlot from "@/components/AdSlot";
 import { guardarFavoritos, leerFavoritos, type Favorito } from "@/lib/favoritos";
 import { optimizarRuta, type AccionRuta } from "@/lib/rutaPlanDia";
+import { nombreMaterialEs as nombreMaterial } from "@/lib/nombresMaterial";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
 // La edad viene calculada por el servidor al leer precios; sumamos el
@@ -72,33 +73,6 @@ function IconoObjeto({ id, nombre, tam = 52 }: { id: string; nombre: string; tam
     <img className={clase} src={`https://render.albiononline.com/v1/item/${encodeURIComponent(id)}.png?size=96`}
       alt="" width={tam} height={tam} loading="lazy" decoding="async" onError={() => setFallo(true)} />
   );
-}
-
-// Ingredientes de granja y artefactos no están en la base de crafteables:
-// nombre legible a partir del id para la lista de compra y el detalle.
-const INGREDIENTES: Record<string, string> = {
-  TURNIP: "Nabo", MEAT: "Carne", WHEAT: "Trigo", MILK: "Leche", EGG: "Huevo",
-  POTATO: "Patata", CABBAGE: "Col", CORN: "Maíz", PUMPKIN: "Calabaza",
-  BEET: "Remolacha", CARROT: "Zanahoria", BEAN: "Judía", CHICKEN: "Pollo",
-  GOAT: "Cabra", GOOSE: "Ganso", SHEEP: "Oveja", PIG: "Cerdo", COW: "Vaca",
-  FISH: "Pescado", HERB: "Hierba", MUSHROOM: "Seta", FLOUR: "Harina",
-  BUTTER: "Mantequilla", CHEESE: "Queso",
-};
-const EXTRACTOS_Y_SALSAS: Record<string, string> = {
-  T1_ALCHEMY_EXTRACT_LEVEL1: "Extracto arcano básico",
-  T1_ALCHEMY_EXTRACT_LEVEL2: "Extracto arcano refinado",
-  T1_ALCHEMY_EXTRACT_LEVEL3: "Extracto arcano puro",
-  T1_FISHSAUCE_LEVEL1: "Salsa de pescado básica",
-  T1_FISHSAUCE_LEVEL2: "Salsa de pescado extravagante",
-  T1_FISHSAUCE_LEVEL3: "Salsa de pescado especial",
-};
-function nombreMaterial(id: string, nombreEs?: string | null): string {
-  if (nombreEs) return nombreEs;
-  if (EXTRACTOS_Y_SALSAS[id]) return EXTRACTOS_Y_SALSAS[id];
-  const base = id.replace(/^T\d+_/, "").replace(/@\d+$/, "").replace(/_LEVEL\d+$/, "");
-  if (INGREDIENTES[base]) return INGREDIENTES[base];
-  if (base.startsWith("ARTEFACT_")) return `Artefacto (${base.slice(9).replace(/_/g, " ").toLowerCase()})`;
-  return base.replace(/_/g, " ").toLowerCase();
 }
 
 type Resultado = {
@@ -586,9 +560,11 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
                 <label className="compra" key={l.id}>
                   <input type="checkbox" checked={Boolean(marcadas[l.id])}
                     onChange={(e) => setMarcadas({ ...marcadas, [l.id]: e.target.checked })} />
-                  <IconoObjeto id={l.id} nombre={l.nombre} tam={26} />
+                  <IconoObjeto id={l.id} nombre={l.nombre} tam={34} />
                   <span className={marcadas[l.id] ? "comprado" : ""}>
-                    <strong className="dorado">A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}) = {fmt(l.subtotal)}
+                    <span className="material-cantidad">{fmt(l.compra)}×</span> <strong className="material-nombre">{l.nombre}</strong>
+                    <span className="material-ciudad">📍 {ciudad}</span>
+                    <br /><span className="muted">a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}) = <strong className="dorado">{fmt(l.subtotal)}</strong></span>
                     {l.recargoPct >= 0.01 && <> · <span className="alerta-inline">⚠️ cantidad grande: precio medio est. {fmt(l.precioMedio)} (+{(l.recargoPct * 100).toFixed(0)}%)</span></>}
                     <br /><span className="muted">
                       {l.retornable
@@ -679,9 +655,6 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
         {perfil.usarFoco && r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}
       </p>
       {r.venta.esBlackMarket && <div className="aviso">⚠️ Black Market: zonas rojas, full loot.</div>}
-      <p className="muted">Materiales: {r.materiales.map((m) => (
-        <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {nombreMaterial(m.id, m.nombreEs)} · {m.ciudadCompra}{m.precioUnitario !== undefined && <> {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}{esPrecioViejo(m.edadHoras) && <> <span className="alerta-inline">⚠️ viejo</span></>})</span>
-      ))}</p>
       {r.avisos.length > 0 && <div className="aviso">⚠️ {r.avisos.join(" ")}</div>}
       <details className="secundario">
         <summary>Más detalle</summary>
@@ -1644,8 +1617,12 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
                   <div className="ruta-bloque comprar">
                     <strong>🛒 Comprar aquí</strong>
                     {p.lineas.map((l) => (
-                      <div key={l.id}>
-                        {fmt(l.compra)}× {l.nombre} <span className="muted">a {fmt(l.precio)} ({edadTxt(l.edadHoras)}) = {fmt(l.subtotal)}</span>
+                      <div className="material-fila" key={l.id}>
+                        <IconoObjeto id={l.id} nombre={l.nombre} tam={32} />
+                        <span className="material-cantidad">{fmt(l.compra)}×</span>
+                        <span className="material-nombre">{l.nombre}</span>
+                        <span className="material-ciudad">📍 {p.ciudad}</span>
+                        <span className="material-precio">{fmt(l.subtotal)} plata<small>a {fmt(l.precio)} · {edadTxt(l.edadHoras)}</small></span>
                         {esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}
                         {l.recargoPct >= 0.01 && <> · <span className="alerta-inline">⚠️ cantidad grande: precio medio est. {fmt(l.precioMedio)} (+{(l.recargoPct * 100).toFixed(0)}%)</span>{l.sugerenciaReparto && <span className="pequeno"> · {l.sugerenciaReparto}</span>}</>}
                       </div>

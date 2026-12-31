@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import zonesData from "./data/zones.json";
 import type { NivelRama, Perfil } from "./profile";
+import { nombreMaterialEs } from "./nombresMaterial";
 
 // ---------------------------------------------------------------------------
 // Datos del juego
@@ -836,6 +837,7 @@ export function calcularCraft(
     const costeBruto = mejor.precio * cantidadPorUnidad;
     materiales.push({
       id: material.id,
+      nombreEs: nombreMaterialEs(material.id, ITEM_POR_ID.get(material.id)?.nombreEs),
       cantidadPorUnidad,
       retornable: material.retornable,
       artefacto: Boolean(material.artefacto),
