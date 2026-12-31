@@ -85,9 +85,9 @@ export const VELOCIDADES: Record<
   VelocidadMontura,
   { etiqueta: string; minutosPorZona: number }
 > = {
-  lenta: { etiqueta: "Lenta / muy cargado (estimación: 3 min por zona)", minutosPorZona: 3 },
-  normal: { etiqueta: "Normal (estimación: 2 min por zona)", minutosPorZona: 2 },
-  rapida: { etiqueta: "Rápida / ligera (estimación: 1,25 min por zona)", minutosPorZona: 1.25 },
+  lenta: { etiqueta: "~3 min/zona", minutosPorZona: 3 },
+  normal: { etiqueta: "~2 min/zona", minutosPorZona: 2 },
+  rapida: { etiqueta: "~1,25 min/zona", minutosPorZona: 1.25 },
 };
 
 /** Portal de Caminos de Avalon registrado por el usuario. */

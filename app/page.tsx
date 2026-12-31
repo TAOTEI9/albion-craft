@@ -130,21 +130,21 @@ function AvisoLiquidez({ r }: { r: Resultado }) {
   if (r.venta.precioSinValidar || total === 0) {
     return (
       <div className="aviso aviso-grave">
-        ⛔ <strong>Sin ventas en 7 días:</strong> beneficio teórico. No recomendado.
+        ⛔ <strong>Sin ventas (7 días).</strong> No recomendado.
       </div>
     );
   }
   if (total !== null && total < 5) {
     return (
       <div className="aviso aviso-grave">
-        ⚠️ <strong>Casi no se compra:</strong> {total.toLocaleString("es-ES", { maximumFractionDigits: 1 })}/día en total. Beneficio teórico.
+        ⚠️ <strong>Casi no se compra:</strong> {total.toLocaleString("es-ES", { maximumFractionDigits: 1 })}/día. Teórico.
       </div>
     );
   }
   if (r.volumenDiario === 0) {
     return (
       <div className="aviso">
-        ⚠️ Sin ventas en {etiquetaVenta(r.venta)}{total !== null && <> · {fmt(total)}/día en otros mercados</>}. Revisa el reparto.
+        ⚠️ Sin ventas: {etiquetaVenta(r.venta)}{total !== null && <> · {fmt(total)}/día en otros</>}.
       </div>
     );
   }
@@ -224,7 +224,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
   const [cantidad, setCantidad] = useState(100);
   const [marcadas, setMarcadas] = useState<Record<string, boolean>>({});
   const [copiado, setCopiado] = useState("");
-  // Reparto de venta entre mercados (solo sesión): null = todo en la
+  // Reparto entre mercados (solo sesión): null = todo en la
   // mejor opción actual; al teclear cantidades pasa a manual.
   const [repartoManual, setRepartoManual] = useState<Record<string, number> | null>(null);
   // Comprar todo en la ciudad base en vez de en la más barata de cada
@@ -284,7 +284,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
 
   const hayCompraFueraDeBase = planOptimo.lineas.some((l) => l.ciudad !== ciudadBase);
 
-  // --- Reparto de venta entre mercados -------------------------------------
+  // --- Reparto entre mercados -------------------------------------
   // Todas las ciudades + Black Market con su precio (orden en ciudades,
   // instantáneo en BM, ya capado contra su media local), volumen/día y
   // campo de cantidad. Por defecto todo en la mejor opción; el usuario
@@ -351,13 +351,13 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
   const textoLista = () => {
     const lineasTxt: string[] = [
       `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
-      ...(via && via.tipo !== "directa" ? [`Vía: ${via.etiqueta} (encantar en la Fundición de artefactos, sin retorno de runas/almas/reliquias)`] : []),
-      `Craftear en ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (precio esperado según calidad al craftear, estimación)" : ""}`,
-      `Reparto de venta (${fmt(sumaReparto)} de ${fmt(plan.unidades)} ud):`,
+      ...(via && via.tipo !== "directa" ? [`Vía: ${via.etiqueta} (encantar, sin retorno)`] : []),
+      `Craftear: ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (esperado según calidad al craftear, estimación)" : ""}`,
+      `Reparto (${fmt(sumaReparto)} de ${fmt(plan.unidades)} ud):`,
       ...filasReparto.filter((f) => f.cantidad > 0).map((f) =>
         `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"} (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioViejo ? ", ⚠️ precio viejo: confírmalo en el juego" : ""}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""}) = ${fmt(f.ingresos)} netos${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
       "",
-      `Lista de compra: cantidades A COMPRAR ya descontando el retorno esperado del ${(r.retorno * 100).toFixed(1)}% en ${r.ciudadCrafteo}${r.esEspecialidad ? " (especialidad)" : ""}${perfil.usarFoco ? " con foco" : " sin foco"}${r.bonus.diario > 0 ? ` y bono diario +${r.bonus.diario}%` : ""}:`,
+      `Compra neta (retorno ${(r.retorno * 100).toFixed(1)}% en ${r.ciudadCrafteo}${r.esEspecialidad ? " (especialidad)" : ""}${perfil.usarFoco ? " con foco" : " sin foco"}${r.bonus.diario > 0 ? ` y bono diario +${r.bonus.diario}%` : ""}:`,
     ];
     for (const [ciudad, ls] of porCiudad) {
       lineasTxt.push(`— ${ciudad}:`);
@@ -369,16 +369,16 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
       );
     }
     if (compraEnBase && planBase) {
-      lineasTxt.push("", `Compra simplificada: todo en ${ciudadBase} (${fmt(planBase.costeCompra - planOptimo.costeCompra)} más que comprando en la ciudad más barata de cada material, sin viajes).`);
+      lineasTxt.push("", `Todo en ${ciudadBase} (${fmt(planBase.costeCompra - planOptimo.costeCompra)} más, sin viajes).`);
     }
     lineasTxt.push(
       "",
       `Compra total: ${fmt(plan.costeCompra)} · tarifa estación: ${fmt(plan.tarifaTotal)}${plan.recetaTotal > 0 ? ` · plata de receta: ${fmt(plan.recetaTotal)}` : ""} · inversión: ${fmt(plan.inversion)}`,
       perfil.usarFoco ? `Foco total: ${fmt(plan.focoTotal)}` : "Sin foco",
       `Ingresos tras impuestos (reparto): ${fmt(ingresosReparto)} · beneficio: ${fmt(beneficioReparto)} (${fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud crafteada, ROI ${(plan.inversion > 0 ? (beneficioReparto / plan.inversion) * 100 : 0).toFixed(0)}%)`,
-      "El retorno es probabilístico: compra neta esperada reutilizando lo devuelto; artefactos sin retorno.",
+      "Retorno probabilístico; artefactos sin retorno.",
       ...(cantidadReparto("Black Market") > 0
-        ? ["Ojo: vender en Black Market exige transportar a Caerleon por zonas rojas (riesgo full loot)."]
+        ? ["⚠️ Black Market: zonas rojas, full loot."]
         : []),
     );
     return lineasTxt.join("\n");
@@ -399,7 +399,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
   return (
     <div className="plan">
       <div className="row">
-        <strong>Plan de crafteo</strong>
+        <strong>Plan</strong>
         <span className="muted pequeno">no se guarda</span>
       </div>
       <AvisoLiquidez r={r} />
@@ -415,11 +415,11 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
       )}
       <div className="plan-modos" role="group" aria-label="Modo del plan">
         <button className={modo === "cantidad" ? "" : "secundario"} onClick={() => setModo("cantidad")}>Cantidad</button>
-        <button className={modo === "auto" ? "" : "secundario"} onClick={() => setModo("auto")}>Con mi capital y foco</button>
+        <button className={modo === "auto" ? "" : "secundario"} onClick={() => setModo("auto")}>Capital y foco</button>
       </div>
       {modo === "cantidad" ? (
         <>
-          <label>Unidades a craftear</label>
+          <label>Unidades</label>
           <input type="number" min={1} value={cantidad}
             onChange={(e) => setCantidad(Math.max(0, Math.floor(Number(e.target.value)) || 0))} />
         </>
@@ -427,11 +427,11 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
         <p className="muted">Máximo: <strong>{fmt(unidadesAuto)} ud</strong>{limitante && <> · limita {limitante.factor}</>}</p>
       )}
       {plan.unidades === 0 ? (
-        <p className="muted">No sale ni una unidad: sube capital/foco o usa Cantidad.</p>
+        <p className="muted">No sale ni 1 ud. Sube capital/foco.</p>
       ) : (
         <>
           <p className="muted">
-            <strong>{fmt(plan.unidades)} ud</strong>{plan.porCrafteo > 1 && <> ({fmt(plan.crafteos)}×{plan.porCrafteo})</>} · craftear en <strong>{r.ciudadCrafteo}</strong> (retorno {(r.retorno * 100).toFixed(1)}%) · vender en <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)})
+            <strong>{fmt(plan.unidades)} ud</strong>{plan.porCrafteo > 1 && <> ({fmt(plan.crafteos)}×{plan.porCrafteo})</>} · craftear: <strong>{r.ciudadCrafteo}</strong> (retorno {(r.retorno * 100).toFixed(1)}%) · vender: <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)})
           </p>
           <div className="cifras">
             <span className={`principal ${beneficioReparto >= 0 ? "cifra-pos" : "cifra-neg"}`}><small>Beneficio</small><strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{beneficioReparto >= 0 ? "+" : ""}{fmt(beneficioReparto)}</strong></span>
@@ -440,24 +440,24 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
             <span><small>Ingresos</small><strong>{fmt(ingresosReparto)}</strong></span>
             <span><small>ROI</small><strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{(plan.inversion > 0 ? (beneficioReparto / plan.inversion) * 100 : 0).toFixed(0)}%</strong></span>
           </div>
-          <h3>Reparto de venta</h3>
+          <h3>Reparto</h3>
           <div className="plan-modos">
-            <button className="secundario" onClick={() => setRepartoManual(null)}>Todo en la mejor opción</button>
-            <button className="secundario" onClick={repartirSegunVolumen}>Repartir según volumen</button>
+            <button className="secundario" onClick={() => setRepartoManual(null)}>Todo en la mejor</button>
+            <button className="secundario" onClick={repartirSegunVolumen}>Según volumen</button>
             {sumaReparto !== plan.unidades && sumaReparto > 0 && (
-              <button className="secundario" onClick={ajustarRepartoAlTotal}>Ajustar al total ({fmt(plan.unidades)} ud)</button>
+              <button className="secundario" onClick={ajustarRepartoAlTotal}>Ajustar ({fmt(plan.unidades)} ud)</button>
             )}
           </div>
           {filasReparto.map((f) => (
             <div className="reparto-fila" key={f.ciudad}>
               <span className="reparto-info">
                 <strong>{etiquetaVenta({ ciudad: f.ciudad })}</strong>
-                {f.ciudad === r.venta.ciudad && <> · mejor precio</>}<br />
+                {f.ciudad === r.venta.ciudad && <> · mejor</>}<br />
                 {f.opcion ? (
                   <span className="muted">
                     {fmt(f.opcion.precio)} ({edadTxt(f.opcion.edadHoras)}) · neto {fmt(f.opcion.ingresoNeto)}/ud · {f.volumen !== null ? fmt(f.volumen) : "?"}/día
                     {f.opcion.precioViejo && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}
-                    {(f.opcion.precioMercadoFino || f.opcion.precioAjustado) && <> · <span className="alerta-inline">⚠️ mercado fino, capado</span></>}
+                    {(f.opcion.precioMercadoFino || f.opcion.precioAjustado) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
                     {f.cantidad > 0 && <> · {fmt(f.ingresos)}{f.dias !== null ? <> · ~{f.dias.toFixed(1)} días</> : <> · sin volumen</>}</>}
                     {f.volumen !== null && f.cantidad > f.volumen && f.cantidad > 0 && <> · <span className="alerta-inline">⚠️ &gt; volumen/día</span></>}
                   </span>
@@ -469,17 +469,17 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
                 onChange={(e) => ponerCantidadReparto(f.ciudad, Number(e.target.value))} />
             </div>
           ))}
-          <p className="muted">Repartidas <strong>{fmt(sumaReparto)}/{fmt(plan.unidades)}</strong> · ingresos <strong className="pos">{fmt(ingresosReparto)}</strong>{diasReparto !== null && <> · ~{diasReparto.toFixed(1)} días</>}{repartoManual && <> · vs mejor opción <strong className={beneficioReparto - plan.beneficio >= 0 ? "pos" : "neg"}>{beneficioReparto - plan.beneficio >= 0 ? "+" : ""}{fmt(beneficioReparto - plan.beneficio)}</strong></>}</p>
+          <p className="muted">Reparto <strong>{fmt(sumaReparto)}/{fmt(plan.unidades)}</strong> · ingresos <strong className="pos">{fmt(ingresosReparto)}</strong>{diasReparto !== null && <> · ~{diasReparto.toFixed(1)} días</>}{repartoManual && <> · vs mejor <strong className={beneficioReparto - plan.beneficio >= 0 ? "pos" : "neg"}>{beneficioReparto - plan.beneficio >= 0 ? "+" : ""}{fmt(beneficioReparto - plan.beneficio)}</strong></>}</p>
           {filasReparto.some((f) => f.cantidad > 0 && f.opcion?.precioViejo) && (
-            <div className="aviso">⚠️ Precio viejo en {filasReparto.filter((f) => f.cantidad > 0 && f.opcion?.precioViejo).map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}: confírmalo en el juego.</div>
+            <div className="aviso">⚠️ Precio viejo: {filasReparto.filter((f) => f.cantidad > 0 && f.opcion?.precioViejo).map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}. Confírmalo.</div>
           )}
           {sumaReparto !== plan.unidades && (
-            <div className="aviso">⚠️ Reparto {fmt(sumaReparto)} ≠ plan {fmt(plan.unidades)} ud. Pulsa «Ajustar al total».</div>
+            <div className="aviso">⚠️ Reparto {fmt(sumaReparto)} ≠ plan {fmt(plan.unidades)} ud. Pulsa «Ajustar».</div>
           )}
           {hayCompraFueraDeBase && planBase && (
             <div className="plan-modos">
               {compraEnBase ? (
-                <button className="secundario" onClick={() => setCompraEnBase(false)}>Volver a comprar en la ciudad más barata</button>
+                <button className="secundario" onClick={() => setCompraEnBase(false)}>Comprar en la más barata</button>
               ) : (
                 <button className="secundario" onClick={() => setCompraEnBase(true)}>
                   Comprar todo en {ciudadBase} (+{fmt(planBase.costeCompra - planOptimo.costeCompra)}, sin viajes)
@@ -487,7 +487,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
               )}
             </div>
           )}
-          <h3>Lista de compra por ciudad</h3>
+          <h3>Compra por ciudad</h3>
           {[...porCiudad.entries()].map(([ciudad, ls]) => (
             <div key={ciudad}>
               <div className="row"><strong>{ciudad}</strong>
@@ -501,7 +501,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
                     <strong className="dorado">A COMPRAR {fmt(l.compra)}× {l.nombre}</strong> a {fmt(l.precio)} ({edadTxt(l.edadHoras)}{esPrecioViejo(l.edadHoras) && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}) = {fmt(l.subtotal)}
                     <br /><span className="muted">
                       {l.retornable
-                        ? <>bruta necesaria {fmt(l.bruta)} − retorno esperado {fmt(l.retornoEsperado)} ({(r.retorno * 100).toFixed(1)}%) = a comprar {fmt(l.compra)}</>
+                        ? <>bruta {fmt(l.bruta)} − retorno {fmt(l.retornoEsperado)} ({(r.retorno * 100).toFixed(1)}%) → comprar {fmt(l.compra)}</>
                         : <>sin retorno{l.artefacto ? " (artefacto)" : ""}: a comprar {fmt(l.compra)}</>}
                     </span>
                   </span>
@@ -509,25 +509,25 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
               ))}
             </div>
           ))}
-          <p className="muted pequeno">«A COMPRAR» ya descuenta el retorno ({(r.retorno * 100).toFixed(1)}%). Puede sobrar/faltar alguna unidad.</p>
+          <p className="muted pequeno">Ya descuenta el retorno ({(r.retorno * 100).toFixed(1)}%). Puede sobrar/faltar 1 ud.</p>
           <p className="muted pequeno">Compra {fmt(plan.costeCompra)} + tarifa {fmt(plan.tarifaTotal)}{plan.recetaTotal > 0 && <> + receta {fmt(plan.recetaTotal)}</>} = inversión {fmt(plan.inversion)} · beneficio {fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud</p>
           {lineasPrecioViejo.length > 0 && (
-            <div className="aviso">⚠️ Precio viejo: {lineasPrecioViejo.map((l) => `${l.nombre} (${l.ciudad})`).join(", ")}. Confírmalo en el juego.</div>
+            <div className="aviso">⚠️ Precio viejo: {lineasPrecioViejo.map((l) => `${l.nombre} (${l.ciudad})`).join(", ")}. Confírmalo.</div>
           )}
           {diasReparto !== null && diasReparto > 1 && (
-            <div className="aviso">⚠️ Venta lenta: ~{diasReparto.toFixed(1)} días el mercado más lento.</div>
+            <div className="aviso">⚠️ Venta lenta: ~{diasReparto.toFixed(1)} días.</div>
           )}
           {sinVolumenReparto.length > 0 && (
-            <div className="aviso">⚠️ Sin ventas en {sinVolumenReparto.map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}: puede no colocarse.</div>
+            <div className="aviso">⚠️ Sin ventas: {sinVolumenReparto.map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}.</div>
           )}
           {modo === "cantidad" && plan.inversion > perfil.capital && (
-            <div className="aviso">⚠️ La inversión ({fmt(plan.inversion)}) supera tu capital del perfil ({fmt(perfil.capital)}).</div>
+            <div className="aviso">⚠️ Inversión ({fmt(plan.inversion)}) &gt; tu capital ({fmt(perfil.capital)}).</div>
           )}
           {modo === "cantidad" && perfil.usarFoco && plan.focoTotal > perfil.focoDisponible && (
-            <div className="aviso">⚠️ Necesitas {fmt(plan.focoTotal)} de foco y en el perfil tienes {fmt(perfil.focoDisponible)}.</div>
+            <div className="aviso">⚠️ Foco: necesitas {fmt(plan.focoTotal)} y tienes {fmt(perfil.focoDisponible)}.</div>
           )}
-          {cantidadReparto("Black Market") > 0 && <div className="aviso">⚠️ Black Market: transporte a Caerleon por zonas rojas (full loot).</div>}
-          {beneficioReparto < 0 && <div className="aviso">⚠️ Este plan pierde plata.</div>}
+          {cantidadReparto("Black Market") > 0 && <div className="aviso">⚠️ Black Market: zonas rojas, full loot.</div>}
+          {beneficioReparto < 0 && <div className="aviso">⚠️ Pierde plata.</div>}
           <div className="row">
             <button className="secundario" onClick={copiar}>Copiar lista</button>
             {copiado && <span className="muted">{copiado}</span>}
@@ -566,7 +566,7 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
       <AvisoLiquidez r={r} />
       {alAlternarFavorito && (
         <div className="row">
-          <span className="muted pequeno">{esFavorito ? "★ En favoritos: se recalcula en cada refresco." : "Guárdalo en favoritos para vigilar su beneficio."}</span>
+          <span className="muted pequeno">{esFavorito ? "★ En favoritos" : "☆ Vigilar en favoritos"}</span>
           <BotonFavorito activo={Boolean(esFavorito)} onClick={alAlternarFavorito} />
         </div>
       )}
@@ -579,14 +579,14 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
         <span><small>ROI</small><strong className={r.roi >= 0 ? "pos" : "neg"}>{(r.roi * 100).toFixed(0)}%</strong></span>
       </div>
       <p className="muted">
-        Craftear en <strong>{r.ciudadCrafteo}</strong>{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}%<br />
-        Vender en <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}) · neto {fmt(r.venta.ingresoNeto)}/ud
-        {(r.venta.precioMercadoFino || r.venta.avisoMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino, capado</span></>}
+        Craftear: <strong>{r.ciudadCrafteo}</strong>{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}%<br />
+        Vender: <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}) · neto {fmt(r.venta.ingresoNeto)}/ud
+        {(r.venta.precioMercadoFino || r.venta.avisoMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
         {r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día ahí{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día total</>}</>}
-        <br />Potencial: {fmt(r.unidadesPotenciales)} ud/día (limita: {r.factorLimitante})
+        <br />Potencial {fmt(r.unidadesPotenciales)} ud/día (limita {r.factorLimitante})
         {perfil.usarFoco && r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}
       </p>
-      {r.venta.esBlackMarket && <div className="aviso">⚠️ Black Market: transporte a Caerleon por zonas rojas (full loot).</div>}
+      {r.venta.esBlackMarket && <div className="aviso">⚠️ Black Market: zonas rojas, full loot.</div>}
       <p className="muted">Materiales: {r.materiales.map((m) => (
         <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {nombreMaterial(m.id, m.nombreEs)} · {m.ciudadCompra}{m.precioUnitario !== undefined && <> {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}{esPrecioViejo(m.edadHoras) && <> <span className="alerta-inline">⚠️ viejo</span></>})</span>
       ))}</p>
@@ -601,16 +601,16 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
           {perfil.usarFoco && r.focoBaseUnidad !== undefined && r.focoBaseUnidad > r.focoReal + 0.5 && <> · foco base {fmt(r.focoBaseUnidad)}/ud</>}
         </p>
         {r.venta.calidadEsperada && (
-          <p className="muted pequeno">Calidad esperada (estimación): {fmt(r.venta.calidadEsperada.puntos)} puntos · precio esperado {fmt(r.venta.precio)} vs Normal {fmt(r.venta.calidadEsperada.precioNormal)}.{" "}
+          <p className="muted pequeno">Calidad esperada: {fmt(r.venta.calidadEsperada.puntos)} puntos · esperado {fmt(r.venta.precio)} vs Normal {fmt(r.venta.calidadEsperada.precioNormal)}.{" "}
             {r.venta.calidadEsperada.calidades.map((c) => (
               <span className="material" key={c.calidad}>{c.nombre} {(c.probabilidad * 100).toFixed(c.probabilidad < 0.01 ? 2 : 1)}% a {fmt(c.precio)}{c.precioOriginal === null && <> (estimado)</>}{(c.precioMercadoFino || c.precioAjustado) && <> ⚠️ capado</>}</span>
             ))}</p>
         )}
         {r.venta.alternativa && (
-          <p className="muted pequeno">Alternativa: {etiquetaVenta(r.venta.alternativa)} a {fmt(r.venta.alternativa.precio)} ({edadTxt(r.venta.alternativa.edadHoras)}), neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.precioMercadoFino && <> · <span className="alerta-inline">⚠️ mercado fino, capado</span></>}.</p>
+          <p className="muted pequeno">Alternativa: {etiquetaVenta(r.venta.alternativa)} a {fmt(r.venta.alternativa.precio)} ({edadTxt(r.venta.alternativa.edadHoras)}), neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.precioMercadoFino && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}.</p>
         )}
         {r.volumenPorMercado && (
-          <p className="muted pequeno">Ventas/día por mercado:{" "}
+          <p className="muted pequeno">Ventas/día:{" "}
             {[...r.volumenPorMercado].sort((a, b) => b.volumenDiario - a.volumenDiario).map((m) => (
               <span className="material" key={m.ciudad}>{m.ciudad === r.venta.ciudad ? <strong>{m.ciudad} {fmt(m.volumenDiario)}</strong> : <>{m.ciudad} {fmt(m.volumenDiario)}</>}</span>
             ))}</p>
@@ -618,11 +618,11 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
       </details>
 
       {r.enchant === 4 && r.categoria !== "food" && r.categoria !== "potion" && (
-        <p className="muted pequeno">✨ A .4 no se puede encantar: solo se craftea con materiales .4.</p>
+        <p className="muted pequeno">✨ .4 no se encanta.</p>
       )}
       {encantar && encantar.vias.length > 0 && (
         <div className="encantar">
-          <h3>✨ Encantar o craftear directo</h3>
+          <h3>✨ Encantar vs directo</h3>
           {encantar.vias.map((v) => (
             <p className="muted" key={v.tipo}>
               {v.tipo === encantar.mejorTipo ? <strong>★ {v.etiqueta}</strong> : v.etiqueta}
@@ -638,16 +638,16 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
           {encantar.vias.length > 1 && (
             <p className="muted">
               {encantar.diferencia > 0
-                ? <>Encantar sale <strong className="pos">{fmt(encantar.diferencia)}/ud más barato</strong> que craftear directo.</>
-                : <>Craftear directo sale <strong className="pos">{fmt(-encantar.diferencia)}/ud más barato</strong> que encantar.</>}
-              {" "}El plan usa la vía ★ y puedes cambiarla.
+                ? <>Encantar: <strong className="pos">{fmt(encantar.diferencia)}/ud más barato</strong>.</>
+                : <>Directo: <strong className="pos">{fmt(-encantar.diferencia)}/ud más barato</strong>.</>}
+              {" "}El plan usa ★.
             </p>
           )}
           {encantar.aviso && <div className="aviso">⚠️ {encantar.aviso}</div>}
         </div>
       )}
       <button className="secundario" onClick={() => setPlanAbierto(!planAbierto)}>
-        {planAbierto ? "Cerrar plan" : "Plan de crafteo y lista de compra"}
+        {planAbierto ? "Cerrar plan" : "Plan y lista de compra"}
       </button>
       {planAbierto && <PlanCrafteo r={encantar ? { ...r, encantar } : r} perfil={perfil} />}
     </div>
@@ -705,13 +705,13 @@ export default function Home() {
   }, []);
 
   const calcularBuscado = useCallback(async (id: string, p: Perfil) => {
-    setEstadoBuscado("Calculando con precios reales…");
+    setEstadoBuscado("Calculando…");
     try {
       const r = await fetch("/api/buscar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil: p, id }) });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
       setCalculoBuscado(d);
-      setEstadoBuscado(d.preciosLeidosEn ? `Precios leídos a las ${new Date(d.preciosLeidosEn).toLocaleTimeString("es-ES")}.` : "");
+      setEstadoBuscado(d.preciosLeidosEn ? `Precios ${new Date(d.preciosLeidosEn).toLocaleTimeString("es-ES")}.` : "");
     } catch (e) {
       setEstadoBuscado(`Error: ${(e as Error).message}`);
     }
@@ -741,7 +741,7 @@ export default function Home() {
         if (typeof Notification !== "undefined" && Notification.permission === "granted") {
           try {
             new Notification(`★ ${f.nombreEs} T${f.tier}${f.enchant ? `.${f.enchant}` : ""}: +${fmt(res.beneficioUnidad)} plata/ud`, {
-              body: `Supera tu aviso de ${fmt(f.umbral!)} plata/ud. Vender en ${etiquetaVenta(res.venta)}.`,
+              body: `Supera tu aviso de ${fmt(f.umbral!)} plata/ud. Vender: ${etiquetaVenta(res.venta)}.`,
             });
           } catch { /* el aviso visual de la web sigue ahí */ }
         }
@@ -839,7 +839,7 @@ export default function Home() {
     // Apagar el interruptor para que el efecto de guardado no lo vuelva a
     // escribir con los valores de esta visita.
     setGuardarPerfil(false);
-    setAviso("Perfil guardado borrado de este dispositivo. Lo de esta visita no se guardará.");
+    setAviso("Guardado borrado.");
   };
 
   useEffect(() => {
@@ -896,13 +896,13 @@ export default function Home() {
     <main>
       <header className="hero">
         <div className="hero-marca"><span className="hero-logo" aria-hidden>◆</span> Albion Craft</div>
-        <h1>Qué craftear, con números</h1>
-        <p>Qué craftear para ganar plata: beneficio, volumen y dónde comprar y vender. Sin cuenta.</p>
+        <h1>Qué craftear</h1>
+        <p>Beneficio, volumen, dónde comprar y vender.</p>
         <div className="hero-estado" role="status">
           <span className={cargando ? "punto cargando" : "punto"} aria-hidden />
           {ultima
-            ? <>Precios leídos a las {ultima.toLocaleTimeString("es-ES")}{cuentaAtras !== null && <> · próximo refresco en {Math.floor(cuentaAtras / 60)}:{String(cuentaAtras % 60).padStart(2, "0")}</>}</>
-            : "Leyendo precios de los mercados…"}
+            ? <>Precios {ultima.toLocaleTimeString("es-ES")}{cuentaAtras !== null && <> · refresco en {Math.floor(cuentaAtras / 60)}:{String(cuentaAtras % 60).padStart(2, "0")}</>}</>
+            : "Leyendo precios…"}
         </div>
       </header>
       <div className="chips">
@@ -919,11 +919,11 @@ export default function Home() {
         <section>
           <h2>Qué craftear</h2>
           {info && <p className="muted">{info}</p>}
-          <p className="muted pequeno">Beneficio neto ya con materiales, retorno, foco e impuestos. Precios de jugadores (AODP), no en tiempo real: mira la antigüedad de cada precio.</p>
+          <p className="muted pequeno">Neto con materiales, retorno e impuestos. Precios AODP: mira su edad.</p>
 
           {favoritosEnAviso.length > 0 && (
             <div className="aviso aviso-favorito" role="alert">
-              🔔 <strong>Aviso de favoritos:</strong>{" "}
+              🔔 <strong>Favoritos:</strong>{" "}
               {favoritosEnAviso.map((f) => {
                 const res = favCalculos[f.id]!.resultado!;
                 return `${f.nombreEs} T${f.tier}${f.enchant ? `.${f.enchant}` : ""} a +${fmt(res.beneficioUnidad)} plata/ud (tu aviso: ${fmt(f.umbral!)})`;
@@ -935,14 +935,14 @@ export default function Home() {
             <div className="row">
               <strong>★ Favoritos</strong>
               {favoritos.length > 0 && permisoNotif === "default" && (
-                <button className="secundario pequeno-btn" onClick={pedirNotificaciones}>Activar notificaciones</button>
+                <button className="secundario pequeno-btn" onClick={pedirNotificaciones}>Notificaciones</button>
               )}
             </div>
             {favoritos.length === 0 ? (
-              <p className="muted pequeno">Pulsa la ☆ de un objeto del top o del buscador para vigilarlo aquí. Se guarda en este dispositivo, sin cuenta.</p>
+              <p className="muted pequeno">Pulsa ☆ en el top para vigilarlo aquí.</p>
             ) : (
               <>
-                <p className="muted pequeno">Recalculados con tu perfil al abrir y en cada refresco (15 min). Sin la web abierta no hay aviso en segundo plano.{permisoNotif === "denied" && " Notificaciones bloqueadas en el navegador: el aviso saldrá solo en la web."}</p>
+                <p className="muted pequeno">Se recalculan cada 15 min con la web abierta.{permisoNotif === "denied" && " Notificaciones bloqueadas: aviso solo en la web."}</p>
                 {favoritos.map((f) => {
                   const calc = favCalculos[f.id];
                   const res = calc?.resultado;
@@ -958,14 +958,14 @@ export default function Home() {
                             <span className={res.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{res.beneficioUnidad >= 0 ? "+" : ""}{fmt(res.beneficioUnidad)} plata/ud</span>
                             {" · "}<span className={`potencial ${res.potencialDiario >= 0 ? "pos" : "neg"}`}>{fmt(res.potencialDiario)}/día</span>
                             {res.volumenDiario !== null && <> · {fmt(res.volumenDiario)}/día</>}
-                            {" · vender en "}{etiquetaVenta(res.venta)}
+                            {" · vender: "}{etiquetaVenta(res.venta)}
                             {(res.volumenTotalMercados ?? 99) < 5 && <> · <span className="alerta-roja">⚠️ casi no se compra</span></>}
                           </span>
-                        ) : <span className="muted">{favCargando ? "Calculando…" : calc === null ? "Sin cálculo con los precios actuales." : "Calculando…"}</span>}
+                        ) : <span className="muted">{favCargando ? "Calculando…" : calc === null ? "Sin cálculo." : "Calculando…"}</span>}
                       </span>
                       <span className="favorito-umbral">
-                        <label htmlFor={`umbral-${f.id}`}>Avisar si supera</label>
-                        <input id={`umbral-${f.id}`} type="number" inputMode="numeric" placeholder="sin aviso"
+                        <label htmlFor={`umbral-${f.id}`}>Avisar si &gt;</label>
+                        <input id={`umbral-${f.id}`} type="number" inputMode="numeric" placeholder="—"
                           value={f.umbral ?? ""} onChange={(e) => cambiarUmbral(f.id, e.target.value)} />
                       </span>
                       <BotonFavorito activo onClick={() => alternarFavorito(f)} />
@@ -977,12 +977,12 @@ export default function Home() {
           </div>
 
           <div className="card buscador">
-            <label htmlFor="buscador-item">Buscar un objeto (T4–T8)</label>
-            <input id="buscador-item" type="search" value={busqueda} placeholder="Ej.: espada ancha, espada ancha t6.2, broadsword…"
+            <label htmlFor="buscador-item">Buscar objeto (T4–T8)</label>
+            <input id="buscador-item" type="search" value={busqueda} placeholder="espada ancha t6.2…"
               onChange={(e) => alEscribirBusqueda(e.target.value)} autoComplete="off" />
             {buscando && <p className="muted">Buscando…</p>}
             {!buscando && busqueda.trim().length >= 2 && sugerencias.length === 0 && !itemBuscadoId && (
-              <p className="muted">Sin resultados. Prueba «t6.2» o en inglés.</p>
+              <p className="muted">Sin resultados.</p>
             )}
             {sugerencias.length > 0 && (
               <div className="sugerencias">
@@ -1002,7 +1002,7 @@ export default function Home() {
               <>
                 <div className="row">
                   <span className="muted">{estadoBuscado}</span>
-                  <button className="secundario" onClick={limpiarBuscado}>Limpiar búsqueda</button>
+                  <button className="secundario" onClick={limpiarBuscado}>Limpiar</button>
                 </div>
                 {calculoBuscado && (
                   <div className="objeto">
@@ -1019,7 +1019,7 @@ export default function Home() {
                             {perfil.usarFoco && <> · foco {fmt(calculoBuscado.resultado.focoReal)}/ud{calculoBuscado.resultado.plataPorFoco !== null && <> · {calculoBuscado.resultado.plataPorFoco.toFixed(1)} plata/foco</>}</>}
                             {(calculoBuscado.resultado.venta.avisoMercadoFino ?? calculoBuscado.resultado.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
                           </span>
-                        ) : <span className="neg beneficio">Sin cálculo posible: {calculoBuscado.motivo}</span>}
+                        ) : <span className="neg beneficio">Sin cálculo: {calculoBuscado.motivo}</span>}
                       </span>
                     </div>
                     {(calculoBuscado.avisos ?? []).map((a, i) => <div className="aviso" key={i}>{a}</div>)}
@@ -1034,7 +1034,7 @@ export default function Home() {
                           <div key={pc.id}>
                             <strong>{pc.esElObjeto ? "Objeto" : "Material"}: {nombreMaterial(pc.id, pc.nombreEs)}</strong><br />
                             {pc.porCiudad.filter((c) => c.ventaMin > 0 || c.compraMax > 0).length === 0
-                              ? "Sin precios registrados en ningún mercado."
+                              ? "Sin precios."
                               : pc.porCiudad.filter((c) => c.ventaMin > 0 || c.compraMax > 0).map((c) => (
                                   <span className="material" key={c.ciudad}>{c.ciudad}: venta {c.ventaMin ? fmt(c.ventaMin) : "—"} ({edadTxt(c.ventaEdadHoras)})</span>
                                 ))}
@@ -1050,14 +1050,14 @@ export default function Home() {
           <label>Ordenar por</label>
           <select value={orden} onChange={(e) => { setOrden(e.target.value); cargarRanking(perfil, e.target.value); }}>
             <option value="potencialDiario">Potencial diario</option>
-            <option value="beneficioUnidad">Beneficio por unidad</option>
+            <option value="beneficioUnidad">Beneficio/ud</option>
             <option value="roi">ROI</option>
-            <option value="plataPorFoco">Plata por foco</option>
-            <option value="volumenDiario">Volumen diario (media 7 días)</option>
+            <option value="plataPorFoco">Plata/foco</option>
+            <option value="volumenDiario">Ventas/día</option>
           </select>
-          <button className="secundario" disabled={cargando} onClick={() => cargarRanking(perfil, orden)}>{cargando ? "Actualizando…" : "Actualizar precios"}</button>
-          {cargando && resultados.length === 0 && <div className="card vacio">Leyendo precios de los 8 mercados…</div>}
-          {!cargando && resultados.length === 0 && <div className="card vacio">Sin resultados. Revisa «Mi perfil».</div>}
+          <button className="secundario" disabled={cargando} onClick={() => cargarRanking(perfil, orden)}>{cargando ? "Actualizando…" : "Actualizar"}</button>
+          {cargando && resultados.length === 0 && <div className="card vacio">Leyendo precios…</div>}
+          {!cargando && resultados.length === 0 && <div className="card vacio">Sin resultados.</div>}
           {resultados.map((r, i) => (
             <details className="card objeto" key={r.id}>
               <summary>
@@ -1067,7 +1067,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · </span><span className={`potencial ${r.potencialDiario >= 0 ? "pos" : "neg"}`}>{fmt(r.potencialDiario)}/día</span><span className="muted"> · vender en {etiquetaVenta(r.venta)}{r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día</>}{perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}{(r.volumenTotalMercados ?? 99) < 5 && <> · <span className="alerta-roja">⚠️ casi no se compra</span></>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · <span className="alerta-inline">⚠️ sin ventas ahí</span></>}</span>
+                  <span className="muted"> · </span><span className={`potencial ${r.potencialDiario >= 0 ? "pos" : "neg"}`}>{fmt(r.potencialDiario)}/día</span><span className="muted"> · vender: {etiquetaVenta(r.venta)}{r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día</>}{perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}{(r.volumenTotalMercados ?? 99) < 5 && <> · <span className="alerta-roja">⚠️ casi no se compra</span></>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · <span className="alerta-inline">⚠️ sin ventas ahí</span></>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} esFavorito={esFavorito(r.id)}
@@ -1132,9 +1132,9 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
   const generar = async () => {
     const capital = Math.max(0, Math.floor(plata) || 0);
     const focoDisp = conFoco ? Math.max(0, Math.floor(foco) || 0) : 0;
-    if (capital <= 0) { setEstado("Pon la plata que quieres invertir."); return; }
+    if (capital <= 0) { setEstado("Pon la plata."); return; }
     setGenerando(true);
-    setEstado("Leyendo el top de hoy con tus specs…");
+    setEstado("Leyendo el top…");
     try {
       const perfilPlan: Perfil = { ...perfil, capital, usarFoco: conFoco, focoDisponible: focoDisp };
       const resp = await fetch("/api/ranking", {
@@ -1170,7 +1170,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
         .sort((a, b) => b.score - a.score);
       if (!candidatos.length) {
         setItems([]); setParadas([]);
-        setEstado("Hoy no sale un plan rentable con esos datos. Revisa specs, capital o edad de precios en Mi perfil.");
+        setEstado("Sin plan rentable hoy. Revisa Mi perfil.");
         return;
       }
 
@@ -1237,11 +1237,11 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       finales = finales.filter((i) => i.beneficio > 0);
       if (!finales.length) {
         setItems([]); setParadas([]);
-        setEstado("Con esa plata/foco no sale un plan rentable hoy.");
+        setEstado("Sin plan rentable con eso.");
         return;
       }
 
-      // Ruta de compra: materiales de todo el plan agrupados por ciudad,
+      // Ruta: materiales de todo el plan agrupados por ciudad,
       // ordenados por cercanía desde la ciudad de crafteo más repetida.
       const conteoCrafteo = new Map<string, number>();
       for (const i of finales) conteoCrafteo.set(i.r.ciudadCrafteo, (conteoCrafteo.get(i.r.ciudadCrafteo) ?? 0) + 1);
@@ -1296,7 +1296,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       setItems(finales);
       setParadas(ordenadas);
       setCopiado("");
-      setEstado(`Precios leídos a las ${new Date(d.preciosLeidosEn ?? d.generadoEn).toLocaleTimeString("es-ES")}. Cantidades según volumen de venta de un día en cada mercado.`);
+      setEstado(`Precios ${new Date(d.preciosLeidosEn ?? d.generadoEn).toLocaleTimeString("es-ES")}. Según ventas/día.`);
     } catch (e) {
       setEstado(`Error: ${(e as Error).message}`);
     }
@@ -1311,20 +1311,20 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
 
   const copiar = async () => {
     const txt: string[] = [
-      `Plan del día: invertir ${fmt(inversionTotal)} · beneficio esperado +${fmt(beneficioTotal)}${conFoco ? ` · foco ${fmt(focoTotal)}` : ""}`,
+      `Plan del día: invertir ${fmt(inversionTotal)} · beneficio +${fmt(beneficioTotal)}${conFoco ? ` · foco ${fmt(focoTotal)}` : ""}`,
       "",
       ...items.map((i) =>
-        `${fmt(i.unidades)}× ${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""} · craftear en ${i.r.ciudadCrafteo} · vender ${i.reparto.map((x) => `${fmt(x.unidades)} en ${etiquetaVenta({ ciudad: x.ciudad })} a ${fmt(x.precio)}`).join(", ")} · inversión ${fmt(i.inversion)} · beneficio +${fmt(i.beneficio)}`),
+        `${fmt(i.unidades)}× ${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""} · craftear: ${i.r.ciudadCrafteo} · vender ${i.reparto.map((x) => `${fmt(x.unidades)} en ${etiquetaVenta({ ciudad: x.ciudad })} a ${fmt(x.precio)}`).join(", ")} · inversión ${fmt(i.inversion)} · beneficio +${fmt(i.beneficio)}`),
       "",
-      `Ruta de compra (empieza en ${base}):`,
+      `Ruta (empieza en ${base}):`,
     ];
     paradas.forEach((p, idx) => {
-      txt.push(`${idx + 1}. ${p.ciudad}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija a montura)"} · subtotal ${fmt(p.subtotal)}`);
+      txt.push(`${idx + 1}. ${p.ciudad}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija)"} · subtotal ${fmt(p.subtotal)}`);
       for (const l of p.lineas) {
         txt.push(`   [ ] A COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo" : ""}) = ${fmt(l.subtotal)}`);
       }
     });
-    txt.push("", "Cantidades netas tras retorno esperado. Precios de AODP: confírmalos en el juego.");
+    txt.push("", "Neto tras retorno. Confirma precios en el juego.");
     try { await navigator.clipboard.writeText(txt.join("\n")); setCopiado("Plan copiado."); }
     catch { setCopiado("No se pudo copiar."); }
   };
@@ -1332,27 +1332,27 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
   return (
     <section>
       <h2>Plan del día</h2>
-      <p className="muted pequeno">Combina 3-5 objetos del top según tus specs, tu plata{conFoco ? " y tu foco" : ""}, sin saturar lo que se vende al día en cada mercado.</p>
-      {perfil.niveles.length === 0 && <div className="aviso">⚠️ Sin specs en Mi perfil: calculado a nivel 0. Rellénalas para un plan a tu medida.</div>}
-      <label>Plata a invertir</label>
+      <p className="muted pequeno">3-5 objetos del top con tus specs y plata{conFoco ? " y tu foco" : ""}.</p>
+      {perfil.niveles.length === 0 && <div className="aviso">⚠️ Sin specs: nivel 0. Rellénalas en Mi perfil.</div>}
+      <label>Plata</label>
       <input type="number" min={0} value={plata} onChange={(e) => setPlata(Number(e.target.value))} />
       <label><input type="checkbox" checked={conFoco} onChange={(e) => setConFoco(e.target.checked)} /> Usar foco</label>
       {conFoco && (<>
         <label>Foco disponible</label>
         <input type="number" min={0} value={foco} onChange={(e) => setFoco(Number(e.target.value))} />
       </>)}
-      <button disabled={generando} onClick={generar}>{generando ? "Generando…" : "Generar mi plan"}</button>
+      <button disabled={generando} onClick={generar}>{generando ? "Generando…" : "Generar plan"}</button>
       {estado && <p className="muted">{estado}</p>}
       {items.length > 0 && (
         <>
           <div className="cifras">
-            <span className="principal cifra-pos"><small>Beneficio esperado</small><strong className="pos">+{fmt(beneficioTotal)}</strong></span>
+            <span className="principal cifra-pos"><small>Beneficio</small><strong className="pos">+{fmt(beneficioTotal)}</strong></span>
             <span><small>Inversión</small><strong className="dorado">{fmt(inversionTotal)}</strong></span>
             {conFoco && <span><small>Foco</small><strong className="dorado">{fmt(focoTotal)}</strong></span>}
-            <span><small>Ruta de compra</small><strong className="dorado">{minutosRuta !== null ? `~${fmt(minutosRuta)} min` : `${paradas.length} ciudades`}</strong></span>
+            <span><small>Ruta</small><strong className="dorado">{minutosRuta !== null ? `~${fmt(minutosRuta)} min` : `${paradas.length} ciudades`}</strong></span>
           </div>
           {inversionTotal < plata * 0.9 && (
-            <p className="muted pequeno">Sobran {fmt(plata - inversionTotal)} sin invertir: {conFoco && focoTotal > foco * 0.9 ? "limita el foco" : "limita lo que se vende al día"}.</p>
+            <p className="muted pequeno">Sobran {fmt(plata - inversionTotal)} sin usar: {conFoco && focoTotal > foco * 0.9 ? "limita el foco" : "limitan las ventas/día"}.</p>
           )}
           {items.map((i) => (
             <div className="card objeto" key={i.r.id}>
@@ -1365,17 +1365,17 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
                 </span>
               </div>
               <p className="muted">
-                Craftear en <strong>{i.r.ciudadCrafteo}</strong> (retorno {(i.r.retorno * 100).toFixed(1)}%) · vender{" "}
+                Craftear: <strong>{i.r.ciudadCrafteo}</strong> (retorno {(i.r.retorno * 100).toFixed(1)}%) · vender{" "}
                 {i.reparto.map((x, j) => (
                   <span key={x.ciudad}>{j > 0 && ", "}<strong>{fmt(x.unidades)} en {etiquetaVenta({ ciudad: x.ciudad })}</strong> a {fmt(x.precio)} <span className="pequeno">({fmt(x.volumen)}/día)</span></span>
                 ))}
-                {(i.r.venta.avisoMercadoFino ?? i.r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino, capado</span></>}
+                {(i.r.venta.avisoMercadoFino ?? i.r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
               </p>
-              {i.reparto.some((x) => x.ciudad === "Black Market") && <div className="aviso">⚠️ Black Market: transporte a Caerleon por zonas rojas (full loot).</div>}
+              {i.reparto.some((x) => x.ciudad === "Black Market") && <div className="aviso">⚠️ Black Market: zonas rojas, full loot.</div>}
             </div>
           ))}
-          <h3>Ruta de compra</h3>
-          <p className="muted pequeno">Empieza en <strong>{base}</strong>. Cantidades netas tras retorno.</p>
+          <h3>Ruta</h3>
+          <p className="muted pequeno">Desde <strong>{base}</strong>. Cantidades netas.</p>
           {paradas.map((p, idx) => (
             <div className="card" key={p.ciudad}>
               <div className="row">
@@ -1395,7 +1395,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
             </div>
           ))}
           <div className="row">
-            <button className="secundario" onClick={copiar}>Copiar plan y ruta</button>
+            <button className="secundario" onClick={copiar}>Copiar plan</button>
             {copiado && <span className="muted">{copiado}</span>}
           </div>
         </>
@@ -1405,7 +1405,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
 }
 
 type FilaEstudio = { id: string; nombre: string; tier: number; enchant: number; via: string; costeUnidad: number; famaUnidad: number; ciudad: string; plataPorMilFama: number; objetosNecesarios: number; costeTotal: number; focoTotal: number; diasFoco: number };
-const VIA: Record<string, string> = { "comprar-estudiar": "Comprar y estudiar", "craftear-estudiar": "Craftear y estudiar", "craftear-vender": "Craftear y vender" };
+const VIA: Record<string, string> = { "comprar-estudiar": "Comprar+estudiar", "craftear-estudiar": "Craftear+estudiar", "craftear-vender": "Craftear+vender" };
 
 function Estudiar({ perfil }: { perfil: Perfil }) {
   const [categorias, setCategorias] = useState<{ codigo: string; nombre: string }[]>([]);
@@ -1424,19 +1424,19 @@ function Estudiar({ perfil }: { perfil: Perfil }) {
     });
   }, []);
   const calcular = async () => {
-    setEstado("Calculando con precios reales…");
+    setEstado("Calculando…");
     try {
       const r = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil, categoria, famaObjetivo, conFocoEstudio: conFoco }) });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
       setFilas(d.resultados);
-      setEstado(`${d.bonoDiario ? `Bono diario +${d.bonoDiario}%. ` : ""}Menos plata/1.000 fama = mejor. ${(d.avisos ?? []).join(" ")}`);
+      setEstado(`${d.bonoDiario ? `Bono diario +${d.bonoDiario}%. ` : ""}Menor = mejor. ${(d.avisos ?? []).join(" ")}`);
     } catch (e) { setEstado(`Error: ${(e as Error).message}`); }
   };
   return (
     <section>
-      <h2>Estudiar una rama</h2>
-      <p className="muted pequeno">La forma más barata de subir la rama. La calidad no importa: compra la más barata.</p>
+      <h2>Estudiar rama</h2>
+      <p className="muted pequeno">Lo más barato para subirla. Compra calidad barata.</p>
       <label>Rama</label>
       <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
         {(categorias.length ? categorias : [{ codigo: categoria, nombre: categoria }]).map((c) => <option key={c.codigo} value={c.codigo}>{c.nombre}</option>)}
@@ -1495,8 +1495,8 @@ function Rutas({ perfil }: { perfil: Perfil }) {
 
   return (
     <section>
-      <h2>Rutas mapa a mapa</h2>
-      <p className="muted pequeno">⚠️ A Caerleon no hay ruta segura: mínimo 3 zonas rojas.</p>
+      <h2>Rutas</h2>
+      <p className="muted pequeno">⚠️ Caerleon: mínimo 3 rojas.</p>
       <label>Origen</label>
       <input value={origen} onChange={(e) => { setOrigen(e.target.value); buscar(e.target.value, "origen"); }} />
       <label>Destino</label>
@@ -1513,8 +1513,8 @@ function Rutas({ perfil }: { perfil: Perfil }) {
       <select value={velocidad} onChange={(e) => setVelocidad(e.target.value)}>
         <option value="lenta">Lenta</option><option value="normal">Normal</option><option value="rapida">Rápida</option>
       </select>
-      <button onClick={() => calcular()}>Calcular ruta</button>{" "}
-      <button className="secundario" onClick={() => { setOrigen(destino); setDestino(origen); }}>⇄ Intercambiar</button>{" "}
+      <button onClick={() => calcular()}>Calcular</button>{" "}
+      <button className="secundario" onClick={() => { setOrigen(destino); setDestino(origen); }}>⇄</button>{" "}
       {perfil.tieneHO && perfil.mapaHO && <button className="secundario" onClick={() => { setDestino(perfil.mapaHO); calcular(origen, perfil.mapaHO); }}>Ir a mi HO ({perfil.mapaHO})</button>}
 
       {resp && !resp.ok && <div className="aviso">{resp.error}</div>}
@@ -1522,25 +1522,25 @@ function Rutas({ perfil }: { perfil: Perfil }) {
         <div className="card">
           <div className="row"><strong className="cifra-grande dorado">{resp.ruta.resumen.zonas} zonas</strong><span className="cifra-grande">~{fmt(resp.ruta.resumen.minutosEstimados)} min <span className="muted pequeno">({resp.ruta.resumen.estimacionEtiqueta})</span></span></div>
           <div className="muted">{Object.entries(resp.ruta.resumen.conteoPorColor).filter(([, n]) => n > 0).map(([c, n]) => `${emoji[c] ?? ""} ${n} ${c}`).join(" · ")}
-          {resp.ahorro && <> · Por Caminos ahorras {resp.ahorro.pasos} zonas (~{fmt(resp.ahorro.minutosEstimados)} min)</>}</div>
-          <ol>{resp.ruta.pasos.map((p) => <li key={p.orden}>{emoji[p.zona.color] ?? ""} {p.zona.nombre}{p.zona.tier ? ` T${p.zona.tier}` : ""}{p.llegadaPor?.tipo === "caminos" ? " (portal de Caminos)" : p.llegadaPor?.tipo === "portal-reino" ? " (portal de reino)" : ""}</li>)}</ol>
+          {resp.ahorro && <> · Caminos: − {resp.ahorro.pasos} zonas (~{fmt(resp.ahorro.minutosEstimados)} min)</>}</div>
+          <ol>{resp.ruta.pasos.map((p) => <li key={p.orden}>{emoji[p.zona.color] ?? ""} {p.zona.nombre}{p.zona.tier ? ` T${p.zona.tier}` : ""}{p.llegadaPor?.tipo === "caminos" ? " (Caminos)" : p.llegadaPor?.tipo === "portal-reino" ? " (reino)" : ""}</li>)}</ol>
           {[...(resp.avisos ?? []), ...resp.ruta.avisos].map((a, i) => <div className="aviso" key={i}>{a}</div>)}
         </div>
       )}
 
-      <h2>Portales de Caminos explorados</h2>
-      <p className="muted pequeno">Solo esta visita. Al caducar salen de las rutas.</p>
+      <h2>Portales de Caminos</h2>
+      <p className="muted pequeno">Solo esta visita.</p>
       <label>Desde</label><input value={pDesde} onChange={(e) => setPDesde(e.target.value)} placeholder="Ej.: Bridgewatch" />
       <label>Hasta</label><input value={pHasta} onChange={(e) => setPHasta(e.target.value)} placeholder="Ej.: Darkbough Snag" />
-      <label>Minutos que le quedan</label><input type="number" value={pMinutos} onChange={(e) => setPMinutos(Number(e.target.value))} />
+      <label>Minutos restantes</label><input type="number" value={pMinutos} onChange={(e) => setPMinutos(Number(e.target.value))} />
       <label>Cargas</label><input type="number" value={pCargas} onChange={(e) => setPCargas(Number(e.target.value))} />
-      <button onClick={() => { if (pDesde && pHasta) guardarPortales([...vigentes, { desde: pDesde, hasta: pHasta, caduca: Date.now() + pMinutos * 60000, cargas: pCargas }]); }}>Registrar portal</button>
+      <button onClick={() => { if (pDesde && pHasta) guardarPortales([...vigentes, { desde: pDesde, hasta: pHasta, caduca: Date.now() + pMinutos * 60000, cargas: pCargas }]); }}>Añadir</button>
       {vigentes.map((p, i) => {
         const min = Math.round((p.caduca - Date.now()) / 60000);
         return (
           <div className="card" key={i}>
             <div className="row"><strong>{p.desde} → {p.hasta}</strong><span className={min < 60 ? "neg" : ""}>{min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`}</span></div>
-            <div className="muted">{p.cargas} cargas · full loot{min < 60 ? " · caduca en menos de 1 h" : ""}</div>
+            <div className="muted">{p.cargas} cargas · full loot{min < 60 ? " · caduca <1 h" : ""}</div>
             <button className="secundario" onClick={() => guardarPortales(vigentes.filter((_, j) => j !== i))}>Quitar</button>
           </div>
         );
@@ -1596,46 +1596,46 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar, guardarPerfil, setG
   const set = (cambios: Partial<Perfil>) => setPerfil({ ...perfil, ...cambios });
   const aplicar = () => {
     setAviso(guardarPerfil
-      ? "Aplicado y guardado en este dispositivo: al entrar se carga solo."
-      : "Aplicado. Sin guardar: al recargar, rellénalo de nuevo.");
+      ? "Aplicado y guardado aquí."
+      : "Aplicado, sin guardar.");
     alGuardar(perfil);
   };
   return (
     <section>
       <h2>Mi perfil</h2>
       <div className="card">
-        <label><input type="checkbox" checked={guardarPerfil} onChange={(e) => setGuardarPerfil(e.target.checked)} /> Guardar mi perfil en este dispositivo</label>
-        <p className="muted pequeno">Se guarda solo en este navegador, sin cuenta ni servidor: al entrar se carga solo y no rellenas las specs otra vez. En otro móvil u ordenador tendrás que rellenarlo allí.</p>
-        <button className="secundario" onClick={borrarGuardado}>Borrar perfil guardado</button>
+        <label><input type="checkbox" checked={guardarPerfil} onChange={(e) => setGuardarPerfil(e.target.checked)} /> Guardar perfil aquí</label>
+        <p className="muted pequeno">Solo en este navegador. Sin cuenta.</p>
+        <button className="secundario" onClick={borrarGuardado}>Borrar guardado</button>
       </div>
       <label>Servidor</label>
       <select value={perfil.servidor} onChange={(e) => set({ servidor: e.target.value as Perfil["servidor"] })}>
         <option value="europe">Europe</option><option value="americas">Americas</option><option value="asia">Asia</option>
       </select>
       <label><input type="checkbox" checked={perfil.premium} onChange={(e) => set({ premium: e.target.checked })} /> Tengo Premium</label>
-      <label>Plata disponible para invertir</label>
+      <label>Plata para invertir</label>
       <input type="number" value={perfil.capital} onChange={(e) => set({ capital: Number(e.target.value) })} />
       <label><input type="checkbox" checked={perfil.usarFoco} onChange={(e) => set({ usarFoco: e.target.checked })} /> Calcular con foco</label>
       <label>Foco disponible</label>
       <input type="number" value={perfil.focoDisponible} onChange={(e) => set({ focoDisponible: Number(e.target.value) })} />
-      <label>Tarifa de estación en ciudad (por 100 de nutrición)</label>
+      <label>Tarifa ciudad /100 nutrición</label>
       <input type="number" value={perfil.tarifaEstacion} onChange={(e) => set({ tarifaEstacion: Number(e.target.value) })} />
-      <label>Antigüedad máxima de los precios</label>
+      <label>Edad máxima precios</label>
       <select value={perfil.edadMaxHoras} onChange={(e) => set({ edadMaxHoras: Number(e.target.value) })}>
-        <option value={6}>Últimas 6 horas</option>
-        <option value={12}>Últimas 12 horas</option>
-        <option value={24}>Últimas 24 horas (recomendado)</option>
-        <option value={48}>Últimas 48 horas</option>
-        <option value={72}>Últimas 72 horas</option>
-        <option value={168}>Última semana</option>
-        <option value={0}>Sin filtro (precios de cualquier edad)</option>
+        <option value={6}>6 h</option>
+        <option value={12}>12 h</option>
+        <option value={24}>24 h (recomendado)</option>
+        <option value={48}>48 h</option>
+        <option value={72}>72 h</option>
+        <option value={168}>1 semana</option>
+        <option value={0}>Sin filtro</option>
       </select>
-      <label><input type="checkbox" checked={perfil.calidadEsperada} onChange={(e) => set({ calidadEsperada: e.target.checked })} /> Valorar el equipo por la calidad esperada al craftear</label>
-      <p className="muted pequeno">Activado: precio esperado según calidad (estimación). Desactivado: todo Normal.</p>
+      <label><input type="checkbox" checked={perfil.calidadEsperada} onChange={(e) => set({ calidadEsperada: e.target.checked })} /> Calidad esperada</label>
+      <p className="muted pequeno">Off = todo Normal.</p>
       <label>Dónde crafteas</label>
       <select value={perfil.lugarCrafteo} onChange={(e) => set({ lugarCrafteo: e.target.value as Perfil["lugarCrafteo"] })}>
-        <option value="ciudad-bono">Ciudad con bono (recomendado)</option>
-        <option value="ciudad-normal">Una ciudad concreta</option>
+        <option value="ciudad-bono">Ciudad con bono</option>
+        <option value="ciudad-normal">Ciudad concreta</option>
         <option value="ho">Mi HO</option>
       </select>
       {perfil.lugarCrafteo === "ciudad-normal" && (<>
@@ -1647,14 +1647,14 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar, guardarPerfil, setG
       {perfil.tieneHO && (<>
         <label>Mapa del HO</label>
         <input value={perfil.mapaHO} onChange={(e) => set({ mapaHO: e.target.value })} placeholder="Ej.: Darkbough Snag" />
-        <label>Nivel de poder del HO (1–9)</label>
+        <label>Poder HO (1–9)</label>
         <input type="number" min={1} max={9} value={perfil.poderHO} onChange={(e) => set({ poderHO: Number(e.target.value) })} />
-        <label>Tarifa de estación del HO</label>
+        <label>Tarifa HO</label>
         <input type="number" value={perfil.tarifaHO} onChange={(e) => set({ tarifaHO: Number(e.target.value) })} />
       </>)}
 
-      <h2>Maestría y especialización</h2>
-      <p className="muted pequeno">Bajan el foco/ud y suben la calidad. El retorno no cambia.</p>
+      <h2>Specs</h2>
+      <p className="muted pequeno">Menos foco, más calidad.</p>
       {(() => {
         const grupos = agruparNiveles(perfil.niveles);
         const guardar = (gs: GrupoRama[]) => set({ niveles: aplanarGrupos(gs) });
@@ -1673,7 +1673,7 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar, guardarPerfil, setG
         <div className="card" key={i}>
           <div className="row">
             <strong>{ramaInfo?.nombre ?? (g.rama || "Rama nueva")}</strong>
-            <button className="secundario quitar-rama" onClick={() => guardar(grupos.filter((_, j) => j !== i))}>Quitar rama</button>
+            <button className="secundario quitar-rama" onClick={() => guardar(grupos.filter((_, j) => j !== i))}>Quitar</button>
           </div>
           <label>Rama</label>
           <select value={g.rama} onChange={(e) => cambiar({ rama: e.target.value, specs: {} })}>
@@ -1687,12 +1687,12 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar, guardarPerfil, setG
             {g.rama && !ramaInfo && <option value={g.rama}>{g.rama}</option>}
           </select>
           <div className="spec-fila">
-            <span>Maestría de la rama</span>
+            <span>Maestría</span>
             <span className="spec-nivel"><NivelSelect valor={g.maestria} alCambiar={(v) => cambiar({ maestria: v })} /></span>
           </div>
-          <label>Tu nivel en cada especialización{conNivel ? ` (${conNivel} con nivel)` : ""}</label>
+          <label>Nivel por especialización{conNivel ? ` (${conNivel} con nivel)` : ""}</label>
           {!g.rama && <p className="muted">Elige la rama.</p>}
-          {g.rama && !ramaInfo && <p className="muted">Cargando especializaciones…</p>}
+          {g.rama && !ramaInfo && <p className="muted">Cargando…</p>}
           {filas.map((s) => (
             <div className="spec-fila" key={s.valor}>
               <span className={(g.specs[s.valor] ?? 0) > 0 ? "spec-con-nivel" : undefined}>{s.nombre}</span>
@@ -1705,11 +1705,11 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar, guardarPerfil, setG
         </div>
         );
       })}
-      <button className="secundario" onClick={() => guardar([...grupos, { rama: "", maestria: 0, specs: {} }])}>Añadir otra rama</button>
+      <button className="secundario" onClick={() => guardar([...grupos, { rama: "", maestria: 0, specs: {} }])}>+ Rama</button>
         </>);
       })()}
       <br />
-      <button onClick={aplicar}>Aplicar y recalcular</button>
+      <button onClick={aplicar}>Aplicar</button>
 
     </section>
   );
