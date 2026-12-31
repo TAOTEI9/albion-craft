@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import CookieConsent, {
   BotonPreferenciasCookies,
@@ -6,9 +6,12 @@ import CookieConsent, {
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Albion Craft",
+  title: "Albion Craft — Qué craftear en Albion Online",
   description: "Qué craftear en Albion Online según beneficio y volumen. Herramienta de fans no oficial.",
+  icons: { icon: "/icon.svg" },
 };
+
+export const viewport: Viewport = { themeColor: "#17110a" };
 
 // Sin cuentas ni login: se entra directo y el perfil del jugador se
 // guarda solo en su dispositivo (localStorage), nunca en un servidor.

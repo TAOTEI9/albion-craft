@@ -340,3 +340,48 @@ button.pequeno-btn { margin-top: 0; padding: 6px 13px; font-size: .85rem; }
   button { padding: 11px 16px; }
   nav.tabs button { font-size: .72rem; padding: 14px 1px; }
 }
+
+/* ---------- Pequeños detalles ---------- */
+/* Animación suave al cambiar de pestaña y al abrir detalle/plan */
+@keyframes aparecer { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.panel-tab { animation: aparecer .22s ease both; }
+details.card[open] > *:not(summary) { animation: aparecer .2s ease both; }
+.plan { animation: aparecer .2s ease both; }
+
+/* Colores por tier y encantamiento */
+.tier { border: 1px solid currentColor; border-radius: 999px; padding: 0 7px; font-size: .78rem; white-space: nowrap; }
+.tier-t4 { color: #8fd18b; } .tier-t5 { color: #7ec8e3; }
+.tier-t6 { color: #c39bd3; } .tier-t7 { color: #f0a35e; } .tier-t8 { color: #ffd75e; }
+.tier.enc-1 { box-shadow: 0 0 6px rgba(126, 200, 227, .45); }
+.tier.enc-2 { box-shadow: 0 0 8px rgba(195, 155, 211, .55); }
+.tier.enc-3 { box-shadow: 0 0 10px rgba(240, 163, 94, .6); }
+.tier.enc-4 { box-shadow: 0 0 12px rgba(255, 215, 94, .75); }
+.icono-objeto.icono-t5 { border-color: rgba(126, 200, 227, .5); }
+.icono-objeto.icono-t6 { border-color: rgba(195, 155, 211, .55); }
+.icono-objeto.icono-t7 { border-color: rgba(240, 163, 94, .6); }
+.icono-objeto.icono-t8 { border-color: rgba(255, 215, 94, .7); }
+.icono-objeto.icono-enc-2, .icono-objeto.icono-enc-3, .icono-objeto.icono-enc-4 {
+  box-shadow: 0 0 9px rgba(234, 181, 78, .35);
+}
+
+/* Esqueleto de carga */
+.esqueleto { display: flex; align-items: center; gap: 12px; }
+.esq { display: block; border-radius: 8px; background: linear-gradient(100deg, rgba(255,255,255,.05) 40%, rgba(255,255,255,.13) 50%, rgba(255,255,255,.05) 60%); background-size: 200% 100%; animation: brillo 1.2s ease-in-out infinite; }
+@keyframes brillo { from { background-position: 120% 0; } to { background-position: -80% 0; } }
+.esq-icono { width: 52px; height: 52px; flex: none; border-radius: 11px; }
+.esq-lineas { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.esq-l1 { height: 15px; width: 55%; }
+.esq-l2 { height: 13px; width: 82%; }
+
+/* Botón volver arriba (sobre la barra de pestañas en móvil) */
+button.volver-arriba {
+  position: fixed; right: 16px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 21;
+  width: 46px; height: 46px; padding: 0; margin: 0; border-radius: 50%;
+  font-size: 1.25rem; line-height: 1; animation: aparecer .2s ease both;
+}
+@media (min-width: 860px) { button.volver-arriba { bottom: 24px; } }
+
+/* Estado vacío de favoritos */
+.favoritos-vacio { text-align: center; padding: 14px 8px 6px; }
+.favoritos-vacio-estrella { font-size: 2.1rem; color: var(--muted-2); line-height: 1; }
+.favoritos-vacio p { margin: 6px auto 0; max-width: 340px; }

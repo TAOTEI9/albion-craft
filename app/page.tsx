@@ -14,7 +14,15 @@ import AdSlot from "@/components/AdSlot";
 import { guardarFavoritos, leerFavoritos, type Favorito } from "@/lib/favoritos";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
-const edadTxt = (h: number | null) => h === null ? "sin dato" : h < 1 ? "hace <1 h" : h < 48 ? `hace ${Math.round(h)} h` : `hace ${Math.round(h / 24)} días`;
+// La edad viene calculada por el servidor al leer precios; sumamos el
+// tiempo pasado desde esa lectura para que «hace X» avance solo sin
+// esperar al refresco de 15 min (la cuenta atrás ya repinta cada segundo).
+let edadBaseMs = Date.now();
+const edadTxt = (h: number | null) => {
+  if (h === null) return "sin dato";
+  const total = h + Math.max(0, Date.now() - edadBaseMs) / 3600000;
+  return total < 1 ? "hace <1 h" : total < 48 ? `hace ${Math.round(total)} h` : `hace ${Math.round(total / 24)} días`;
+};
 // Un precio de material con más de 6 h puede ser una orden ya vendida que
 // AODP aún no ha actualizado (pasó con la pluma de águila en Martlock:
 // 12.987 de hace 21 h frente a 14.993 reales en el juego). El cálculo ya
@@ -30,6 +38,12 @@ const etiquetaVenta = (v: { ciudad: string; esBlackMarket?: boolean }) =>
 
 type InfoFavorito = { id: string; nombreEs: string; tier: number; enchant: number };
 
+// Color por tier (T4 verde → T8 dorado) y encantamiento (.1-.4 cada vez
+// más brillante), como en el juego, para reconocerlo de un vistazo.
+function EtiquetaTier({ tier, enchant }: { tier: number; enchant: number }) {
+  return <span className={`tier tier-t${tier} enc-${enchant}`}>T{tier}{enchant ? `.${enchant}` : ""}</span>;
+}
+
 function BotonFavorito({ activo, onClick }: { activo: boolean; onClick: () => void }) {
   return (
     <button type="button" className={`estrella${activo ? " activa" : ""}`}
@@ -43,10 +57,12 @@ function BotonFavorito({ activo, onClick }: { activo: boolean; onClick: () => vo
 
 function IconoObjeto({ id, nombre, tam = 52 }: { id: string; nombre: string; tam?: number }) {
   const [fallo, setFallo] = useState(false);
-  if (fallo) return <span className="icono-fallback" style={{ width: tam, height: tam }} aria-hidden>{(nombre || "?").slice(0, 1)}</span>;
+  const m = id.match(/^T(\d)_/); const e = id.match(/@(\d)$/);
+  const clase = `icono-objeto${m ? ` icono-t${m[1]}` : ""}${e ? ` icono-enc-${e[1]}` : ""}`;
+  if (fallo) return <span className={`icono-fallback ${clase}`} style={{ width: tam, height: tam }} aria-hidden>{(nombre || "?").slice(0, 1)}</span>;
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img className="icono-objeto" src={`https://render.albiononline.com/v1/item/${encodeURIComponent(id)}.png?size=96`}
+    <img className={clase} src={`https://render.albiononline.com/v1/item/${encodeURIComponent(id)}.png?size=96`}
       alt="" width={tam} height={tam} loading="lazy" decoding="async" onError={() => setFallo(true)} />
   );
 }
@@ -224,6 +240,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
   const [cantidad, setCantidad] = useState(100);
   const [marcadas, setMarcadas] = useState<Record<string, boolean>>({});
   const [copiado, setCopiado] = useState("");
+  useEffect(() => { if (!copiado.startsWith("✓")) return; const t = setTimeout(() => setCopiado(""), 2500); return () => clearTimeout(t); }, [copiado]);
   // Reparto entre mercados (solo sesión): null = todo en la
   // mejor opción actual; al teclear cantidades pasa a manual.
   const [repartoManual, setRepartoManual] = useState<Record<string, number> | null>(null);
@@ -388,12 +405,12 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
     const texto = textoLista();
     try {
       await navigator.clipboard.writeText(texto);
-      setCopiado("Lista copiada.");
+      setCopiado("✓ Copiado");
     } catch {
       const ta = document.createElement("textarea");
       ta.value = texto; document.body.appendChild(ta); ta.select();
       document.execCommand("copy"); ta.remove();
-      setCopiado("Lista copiada.");
+      setCopiado("✓ Copiado");
     }
   };
   return (
@@ -529,8 +546,8 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
           {cantidadReparto("Black Market") > 0 && <div className="aviso">⚠️ Black Market: zonas rojas, full loot.</div>}
           {beneficioReparto < 0 && <div className="aviso">⚠️ Pierde plata.</div>}
           <div className="row">
-            <button className="secundario" onClick={copiar}>Copiar lista</button>
-            {copiado && <span className="muted">{copiado}</span>}
+            <button className="secundario" onClick={copiar}>{copiado.startsWith("✓") ? "✓ Copiado" : "Copiar lista"}</button>
+            {copiado && !copiado.startsWith("✓") && <span className="muted">{copiado}</span>}
           </div>
         </>
       )}
@@ -710,6 +727,7 @@ export default function Home() {
       const r = await fetch("/api/buscar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil: p, id }) });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
+      edadBaseMs = Date.now();
       setCalculoBuscado(d);
       setEstadoBuscado(d.preciosLeidosEn ? `Precios ${new Date(d.preciosLeidosEn).toLocaleTimeString("es-ES")}.` : "");
     } catch (e) {
@@ -759,6 +777,7 @@ export default function Home() {
       const r = await fetch("/api/ranking", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil: p, filtros: { orden: ord, limite: 40 } }) });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
+      edadBaseMs = Date.now();
       setResultados(d.resultados);
       if (itemBuscadoRef.current) calcularBuscado(itemBuscadoRef.current, p);
       recalcularFavoritos(p, favoritosRef.current);
@@ -874,6 +893,29 @@ export default function Home() {
     return f.umbral !== null && res !== undefined && res.beneficioUnidad > f.umbral;
   });
 
+  // Atajos: «/» va al buscador, Esc lo limpia. Botón volver arriba
+  // cuando se ha bajado bastante en listas largas.
+  const [verArriba, setVerArriba] = useState(false);
+  useEffect(() => {
+    const alTecla = (e: KeyboardEvent) => {
+      const destino = e.target as HTMLElement | null;
+      const escribiendo = destino && (destino.tagName === "INPUT" || destino.tagName === "TEXTAREA" || destino.tagName === "SELECT");
+      if (e.key === "/" && !escribiendo) {
+        e.preventDefault();
+        setTab("craftear");
+        requestAnimationFrame(() => document.getElementById("buscador-item")?.focus());
+      } else if (e.key === "Escape" && destino?.id === "buscador-item") {
+        limpiarBuscado();
+        (destino as HTMLInputElement).blur();
+      }
+    };
+    const alScroll = () => setVerArriba(window.scrollY > 700);
+    document.addEventListener("keydown", alTecla);
+    window.addEventListener("scroll", alScroll, { passive: true });
+    return () => { document.removeEventListener("keydown", alTecla); window.removeEventListener("scroll", alScroll); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Refresco automático cada 15 min con la página abierta: cuenta atrás
   // visible, no se reinicia al tocar el perfil y, si la pestaña estuvo
   // oculta y ya tocaba, refresca al volver.
@@ -916,7 +958,7 @@ export default function Home() {
       {aviso && <div className="aviso">{aviso}</div>}
 
       {tab === "craftear" && (
-        <section>
+        <section className="panel-tab" key="craftear">
           <h2>Qué craftear</h2>
           {info && <p className="muted">{info}</p>}
           <p className="muted pequeno">Neto con materiales, retorno e impuestos. Precios AODP: mira su edad.</p>
@@ -939,7 +981,10 @@ export default function Home() {
               )}
             </div>
             {favoritos.length === 0 ? (
-              <p className="muted pequeno">Pulsa ☆ en el top para vigilarlo aquí.</p>
+              <div className="favoritos-vacio">
+                <span className="favoritos-vacio-estrella" aria-hidden>☆</span>
+                <p className="muted pequeno">Sin favoritos. Pulsa ☆ en el top y lo vigilas aquí, con aviso si sube.</p>
+              </div>
             ) : (
               <>
                 <p className="muted pequeno">Se recalculan cada 15 min con la web abierta.{permisoNotif === "denied" && " Notificaciones bloqueadas: aviso solo en la web."}</p>
@@ -951,7 +996,7 @@ export default function Home() {
                     <div className={`favorito-fila${enAviso ? " en-aviso" : ""}`} key={f.id}>
                       <IconoObjeto id={f.id} nombre={f.nombreEs} tam={40} />
                       <span className="objeto-info favorito-info">
-                        <strong>{f.nombreEs}</strong> <span className="tier">T{f.tier}{f.enchant ? `.${f.enchant}` : ""}</span>
+                        <strong>{f.nombreEs}</strong> <EtiquetaTier tier={f.tier} enchant={f.enchant} />
                         {enAviso && <> <span className="alerta-roja">🔔 supera tu aviso</span></>}<br />
                         {res ? (
                           <span className="muted">
@@ -978,7 +1023,7 @@ export default function Home() {
 
           <div className="card buscador">
             <label htmlFor="buscador-item">Buscar objeto (T4–T8)</label>
-            <input id="buscador-item" type="search" value={busqueda} placeholder="espada ancha t6.2…"
+            <input id="buscador-item" type="search" value={busqueda} placeholder="espada ancha t6.2…  (pulsa /)"
               onChange={(e) => alEscribirBusqueda(e.target.value)} autoComplete="off" />
             {buscando && <p className="muted">Buscando…</p>}
             {!buscando && busqueda.trim().length >= 2 && sugerencias.length === 0 && !itemBuscadoId && (
@@ -990,7 +1035,7 @@ export default function Home() {
                   <div key={s.id} className="sugerencia-fila">
                     <button className="sugerencia" onClick={() => elegirSugerencia(s)}>
                       <IconoObjeto id={s.id} nombre={s.nombreEs} tam={36} />
-                      <span className="objeto-info"><strong>{s.nombreEs}</strong> <span className="tier">T{s.tier}{s.enchant ? `.${s.enchant}` : ""}</span><br />
+                      <span className="objeto-info"><strong>{s.nombreEs}</strong> <EtiquetaTier tier={s.tier} enchant={s.enchant} /><br />
                       <span className="muted">{s.nombre} · {s.categoria}</span></span>
                     </button>
                     <BotonFavorito activo={esFavorito(s.id)} onClick={() => alternarFavorito(s)} />
@@ -1009,7 +1054,7 @@ export default function Home() {
                     <div className="objeto-titulo">
                       <IconoObjeto id={calculoBuscado.item.id} nombre={calculoBuscado.item.nombreEs} />
                       <span className="objeto-info">
-                        <strong>{calculoBuscado.item.nombreEs}</strong> <span className="tier">T{calculoBuscado.item.tier}{calculoBuscado.item.enchant ? `.${calculoBuscado.item.enchant}` : ""}</span><br />
+                        <strong>{calculoBuscado.item.nombreEs}</strong> <EtiquetaTier tier={calculoBuscado.item.tier} enchant={calculoBuscado.item.enchant} /><br />
                         {calculoBuscado.calculable && calculoBuscado.resultado ? (
                           <span className={calculoBuscado.resultado.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>
                             {calculoBuscado.resultado.beneficioUnidad >= 0 ? "+" : ""}{fmt(calculoBuscado.resultado.beneficioUnidad)} plata/ud
@@ -1056,7 +1101,15 @@ export default function Home() {
             <option value="volumenDiario">Ventas/día</option>
           </select>
           <button className="secundario" disabled={cargando} onClick={() => cargarRanking(perfil, orden)}>{cargando ? "Actualizando…" : "Actualizar"}</button>
-          {cargando && resultados.length === 0 && <div className="card vacio">Leyendo precios…</div>}
+          {cargando && resultados.length === 0 && (
+            <div aria-label="Leyendo precios" aria-busy="true">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <div className="card esqueleto" key={i} aria-hidden>
+                  <span className="esq esq-icono" /><span className="esq-lineas"><span className="esq esq-l1" /><span className="esq esq-l2" /></span>
+                </div>
+              ))}
+            </div>
+          )}
           {!cargando && resultados.length === 0 && <div className="card vacio">Sin resultados.</div>}
           {resultados.map((r, i) => (
             <details className="card objeto" key={r.id}>
@@ -1065,7 +1118,7 @@ export default function Home() {
                 <IconoObjeto id={r.id} nombre={r.nombreEs || r.nombre} />
                 <BotonFavorito activo={esFavorito(r.id)} onClick={() => alternarFavorito({ id: r.id, nombreEs: r.nombreEs || r.nombre, tier: r.tier, enchant: r.enchant }, r.beneficioUnidad)} />
                 <span className="objeto-info">
-                  <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
+                  <strong>{r.nombreEs || r.nombre}</strong> <EtiquetaTier tier={r.tier} enchant={r.enchant} /><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
                   <span className="muted"> · </span><span className={`potencial ${r.potencialDiario >= 0 ? "pos" : "neg"}`}>{fmt(r.potencialDiario)}/día</span><span className="muted"> · vender: {etiquetaVenta(r.venta)}{r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día</>}{perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}{(r.volumenTotalMercados ?? 99) < 5 && <> · <span className="alerta-roja">⚠️ casi no se compra</span></>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · <span className="alerta-inline">⚠️ sin ventas ahí</span></>}</span>
                 </span>
@@ -1078,12 +1131,16 @@ export default function Home() {
         </section>
       )}
 
-      {tab === "plan-dia" && <PlanDia perfil={perfil} />}
-      {tab === "estudiar" && <Estudiar perfil={perfil} />}
-      {tab === "rutas" && <Rutas perfil={perfil} />}
-      {tab === "perfil" && <PerfilTab perfil={perfil} setPerfil={setPerfil} setAviso={setAviso} alGuardar={(p) => cargarRanking(p, orden)}
-        guardarPerfil={guardarPerfil} setGuardarPerfil={setGuardarPerfil} borrarGuardado={borrarGuardado} />}
+      {tab === "plan-dia" && <div className="panel-tab" key="plan-dia"><PlanDia perfil={perfil} /></div>}
+      {tab === "estudiar" && <div className="panel-tab" key="estudiar"><Estudiar perfil={perfil} /></div>}
+      {tab === "rutas" && <div className="panel-tab" key="rutas"><Rutas perfil={perfil} /></div>}
+      {tab === "perfil" && <div className="panel-tab" key="perfil"><PerfilTab perfil={perfil} setPerfil={setPerfil} setAviso={setAviso} alGuardar={(p) => cargarRanking(p, orden)}
+        guardarPerfil={guardarPerfil} setGuardarPerfil={setGuardarPerfil} borrarGuardado={borrarGuardado} /></div>}
 
+      {verArriba && (
+        <button type="button" className="volver-arriba" aria-label="Volver arriba" title="Volver arriba"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>↑</button>
+      )}
       <nav className="tabs">
         {([["craftear", "Qué craftear"], ["plan-dia", "Plan del día"], ["estudiar", "Estudiar"], ["rutas", "Rutas"], ["perfil", "Mi perfil"]] as const).map(([id, nombre]) => (
           <button key={id} className={tab === id ? "activa" : ""} onClick={() => setTab(id)}>{nombre}</button>
@@ -1127,6 +1184,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
   const [paradas, setParadas] = useState<ParadaCompra[]>([]);
   const [base, setBase] = useState("");
   const [copiado, setCopiado] = useState("");
+  useEffect(() => { if (!copiado.startsWith("✓")) return; const t = setTimeout(() => setCopiado(""), 2500); return () => clearTimeout(t); }, [copiado]);
   const [generando, setGenerando] = useState(false);
 
   const generar = async () => {
@@ -1325,7 +1383,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       }
     });
     txt.push("", "Neto tras retorno. Confirma precios en el juego.");
-    try { await navigator.clipboard.writeText(txt.join("\n")); setCopiado("Plan copiado."); }
+    try { await navigator.clipboard.writeText(txt.join("\n")); setCopiado("✓ Copiado"); }
     catch { setCopiado("No se pudo copiar."); }
   };
 
@@ -1359,7 +1417,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
               <div className="objeto-titulo">
                 <IconoObjeto id={i.r.id} nombre={i.r.nombreEs || i.r.nombre} tam={44} />
                 <span className="objeto-info">
-                  <strong>{fmt(i.unidades)}× {i.r.nombreEs || i.r.nombre}</strong> <span className="tier">T{i.r.tier}{i.r.enchant ? `.${i.r.enchant}` : ""}</span><br />
+                  <strong>{fmt(i.unidades)}× {i.r.nombreEs || i.r.nombre}</strong> <EtiquetaTier tier={i.r.tier} enchant={i.r.enchant} /><br />
                   <span className="pos beneficio">+{fmt(i.beneficio)}</span>
                   <span className="muted"> · inversión {fmt(i.inversion)}{conFoco && <> · foco {fmt(i.foco)}</>}</span>
                 </span>
@@ -1395,8 +1453,8 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
             </div>
           ))}
           <div className="row">
-            <button className="secundario" onClick={copiar}>Copiar plan</button>
-            {copiado && <span className="muted">{copiado}</span>}
+            <button className="secundario" onClick={copiar}>{copiado.startsWith("✓") ? "✓ Copiado" : "Copiar plan"}</button>
+            {copiado && !copiado.startsWith("✓") && <span className="muted">{copiado}</span>}
           </div>
         </>
       )}
