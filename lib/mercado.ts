@@ -288,7 +288,9 @@ export type HistorialItem = {
  */
 export async function obtenerHistorial(
   host: string,
-  candidatos: ResultadoCraft[],
+  // Solo se usan el id y la ciudad de venta: estudio puede pedir
+  // historial de objetos sin cálculo de crafteo (vía comprar+estudiar).
+  candidatos: { id: string; venta: { ciudad: string } }[],
   ahora = new Date(),
 ): Promise<{ historial: Map<string, HistorialItem>; aviso: string | null }> {
   const finVentana = new Date(
