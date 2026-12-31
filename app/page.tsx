@@ -14,6 +14,7 @@ import AdSlot from "@/components/AdSlot";
 import { guardarFavoritos, leerFavoritos, type Favorito } from "@/lib/favoritos";
 import { optimizarRuta, type AccionRuta } from "@/lib/rutaPlanDia";
 import { nombreMaterialEs as nombreMaterial } from "@/lib/nombresMaterial";
+import { famaEntreNiveles } from "@/lib/famaEstudio";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
 // La edad viene calculada por el servidor al leer precios; sumamos el
@@ -1664,9 +1665,19 @@ type FilaEstudio = { id: string; nombre: string; tier: number; enchant: number; 
 const VIA: Record<string, string> = { "comprar-estudiar": "Comprar+estudiar", "craftear-estudiar": "Craftear+estudiar", "craftear-vender": "Craftear+vender" };
 
 function Estudiar({ perfil }: { perfil: Perfil }) {
+  // Nivel inicial desde el perfil: la maestría de la rama si está
+  // rellenada; si no, la especialización más alta de esa rama.
+  const nivelDelPerfil = (rama: string) => {
+    const entradas = perfil.niveles.filter((n) => n.rama === rama);
+    const maestria = Math.max(0, ...entradas.map((n) => n.maestria || 0));
+    if (maestria > 0) return maestria;
+    return Math.max(0, ...entradas.map((n) => n.nivelSpec || 0));
+  };
+  const ramaInicial = perfil.niveles.find((n) => n.rama && !["ore", "wood", "hide", "fiber", "rock"].includes(n.rama))?.rama ?? "sword";
   const [categorias, setCategorias] = useState<{ codigo: string; nombre: string }[]>([]);
-  const [categoria, setCategoria] = useState("sword");
-  const [famaObjetivo, setFamaObjetivo] = useState(1000000);
+  const [categoria, setCategoria] = useState(ramaInicial);
+  const [nivelActual, setNivelActual] = useState(() => nivelDelPerfil(ramaInicial));
+  const [nivelObjetivo, setNivelObjetivo] = useState(100);
   const [conFoco, setConFoco] = useState(false);
   const [filas, setFilas] = useState<FilaEstudio[]>([]);
   const [estado, setEstado] = useState("");
@@ -1679,14 +1690,30 @@ function Estudiar({ perfil }: { perfil: Perfil }) {
       setCategorias((estudio.categorias ?? []).map((c: { categoria: string }) => ({ codigo: c.categoria, nombre: nombres.get(c.categoria) ?? c.categoria })));
     });
   }, []);
+  const famaNecesaria = famaEntreNiveles(categoria, nivelActual, nivelObjetivo);
+  const cambiarCategoria = (rama: string) => {
+    setCategoria(rama);
+    setNivelActual(nivelDelPerfil(rama));
+    setNivelObjetivo(100);
+    setFilas([]);
+    setEstado("");
+  };
+  const cambiarNivelActual = (n: number) => {
+    setNivelActual(n);
+    if (nivelObjetivo <= n) setNivelObjetivo(Math.min(100, n + 1));
+  };
+  const cambiarNivelObjetivo = (n: number) => {
+    setNivelObjetivo(n);
+    if (n <= nivelActual) setNivelActual(Math.max(0, n - 1));
+  };
   const calcular = async () => {
     setEstado("Calculando…");
     try {
-      const r = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil, categoria, famaObjetivo, conFocoEstudio: conFoco }) });
+      const r = await fetch("/api/study", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil, categoria, nivelActual, nivelObjetivo, conFocoEstudio: conFoco }) });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
       setFilas(d.resultados);
-      setEstado(`${d.bonoDiario ? `Bono diario +${d.bonoDiario}%. ` : ""}Menor = mejor. ${(d.avisos ?? []).join(" ")}`);
+      setEstado(`Nivel ${d.nivelActual} → ${d.nivelObjetivo}: ${fmt(d.famaObjetivo)} de fama. ${d.bonoDiario ? `Bono diario +${d.bonoDiario}%. ` : ""}Menor = mejor. ${(d.avisos ?? []).join(" ")}`);
     } catch (e) { setEstado(`Error: ${(e as Error).message}`); }
   };
   return (
@@ -1694,13 +1721,16 @@ function Estudiar({ perfil }: { perfil: Perfil }) {
       <h2>Estudiar rama</h2>
       <p className="muted pequeno">Lo más barato para subirla. Compra calidad barata.</p>
       <label>Rama</label>
-      <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+      <select value={categoria} onChange={(e) => cambiarCategoria(e.target.value)}>
         {(categorias.length ? categorias : [{ codigo: categoria, nombre: categoria }]).map((c) => <option key={c.codigo} value={c.codigo}>{c.nombre}</option>)}
       </select>
-      <label>Fama que te falta</label>
-      <input type="number" value={famaObjetivo} onChange={(e) => setFamaObjetivo(Number(e.target.value))} />
+      <label>Tu nivel actual</label>
+      <NivelSelect valor={nivelActual} alCambiar={cambiarNivelActual} />
+      <label>Nivel objetivo</label>
+      <NivelSelect valor={nivelObjetivo} alCambiar={cambiarNivelObjetivo} />
+      <p className="muted">Fama necesaria: <strong className="dorado cifra-grande">{fmt(famaNecesaria)}</strong></p>
       <label><input type="checkbox" checked={conFoco} onChange={(e) => setConFoco(e.target.checked)} /> Estudiar con foco</label>
-      <button onClick={calcular}>Calcular</button>
+      <button onClick={calcular} disabled={famaNecesaria <= 0}>Calcular</button>
       {estado && <p className="muted">{estado}</p>}
       {filas.map((f, i) => (
         <div className="card objeto" key={i}>

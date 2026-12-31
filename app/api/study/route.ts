@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { calcularCraft, categoriaDesdeTexto, parsearBonoDiarioHtml, CIUDADES_MERCADO, ITEMS, type PrecioCiudad, type PreciosPorId } from "@/lib/crafting";
 import { normalizarPerfil, type Perfil } from "@/lib/profile";
+import { famaEntreNiveles } from "@/lib/famaEstudio";
 
 // Estudiar una rama: compara por objeto tres vías (comprar y estudiar,
 // craftear y estudiar, craftear y vender) en plata por 1.000 de fama.
@@ -24,7 +25,18 @@ export async function POST(req: Request) {
   try { body = await req.json(); } catch { return NextResponse.json({ ok: false, error: "Cuerpo no JSON" }, { status: 400 }); }
   const perfil = normalizarPerfil(body.perfil);
   const categoria = categoriaDesdeTexto(String(body.categoria ?? "")) ?? String(body.categoria ?? "");
-  const famaObjetivo = Math.max(1, Number(body.famaObjetivo) || 1000000);
+  // El jugador dice su nivel actual y el objetivo; la fama que falta se
+  // calcula con la tabla del Destiny Board de esa rama. Se acepta el
+  // famaObjetivo antiguo por compatibilidad si no vienen niveles.
+  const nivelActual = Math.min(100, Math.max(0, Math.round(Number(body.nivelActual) || 0)));
+  const nivelObjetivo = Math.min(100, Math.max(0, Math.round(Number(body.nivelObjetivo) || 0)));
+  const conNiveles = body.nivelActual !== undefined || body.nivelObjetivo !== undefined;
+  const famaObjetivo = conNiveles
+    ? famaEntreNiveles(categoria, nivelActual, nivelObjetivo)
+    : Math.max(1, Number(body.famaObjetivo) || 1000000);
+  if (conNiveles && famaObjetivo <= 0) {
+    return NextResponse.json({ ok: false, error: "El nivel objetivo tiene que ser mayor que tu nivel actual." }, { status: 422 });
+  }
   const conFocoEstudio = body.conFocoEstudio === true;
   const items = ITEMS.filter((i) => i.categoria === categoria && !i.refinado && i.enchant <= 2);
   if (!items.length) return NextResponse.json({ ok: false, error: `Sin objetos para la rama «${categoria}». El refinado no se estudia como el equipo.` }, { status: 422 });
@@ -81,5 +93,5 @@ export async function POST(req: Request) {
     }
   }
   filas.sort((a, b) => a.plataPorMilFama - b.plataPorMilFama);
-  return NextResponse.json({ ok: true, categoria, bonoDiario, conFocoEstudio, famaObjetivo, avisos, resultados: filas.slice(0, 40) });
+  return NextResponse.json({ ok: true, categoria, bonoDiario, conFocoEstudio, nivelActual, nivelObjetivo, famaObjetivo, avisos, resultados: filas.slice(0, 40) });
 }
