@@ -12,6 +12,7 @@ import {
 } from "@/lib/perfilGuardado";
 import AdSlot from "@/components/AdSlot";
 import { guardarFavoritos, leerFavoritos, type Favorito } from "@/lib/favoritos";
+import { optimizarRuta, type AccionRuta } from "@/lib/rutaPlanDia";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
 // La edad viene calculada por el servidor al leer precios; sumamos el
@@ -1233,6 +1234,7 @@ type ItemPlanDia = {
 
 type ParadaCompra = {
   ciudad: string;
+  visita: number; // 1ª, 2ª… vez que la ruta pasa por esta ciudad
   lineas: (LineaCompra & { para: string })[];
   subtotal: number;
   minutosDesdeAnterior: number | null;
@@ -1405,60 +1407,48 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
         return;
       }
 
-      // Ruta con el mínimo de vueltas: paradas = ciudades de compra,
-      // crafteo y venta (Black Market = Caerleon), una visita por ciudad.
-      // Se prueban todos los órdenes (≤8 paradas) respetando que comprar
-      // va antes que craftear y craftear antes que vender; gana el de
-      // menos minutos desde la ciudad base, sin volver atrás.
+      // Ruta con el mínimo de vueltas y restricciones duras por objeto:
+      // comprar materiales → craftear → vender. Una venta nunca va antes
+      // de craftear ese objeto, aunque la ciudad de venta ya se visitara
+      // para comprar; si eso obliga a volver, sale como segunda visita.
       const conteoCrafteo = new Map<string, number>();
       for (const i of finales) conteoCrafteo.set(i.r.ciudadCrafteo, (conteoCrafteo.get(i.r.ciudadCrafteo) ?? 0) + 1);
       const ciudadBase = [...conteoCrafteo.entries()].sort((a, b) => b[1] - a[1])[0][0];
-      const porCiudad = new Map<string, Map<string, LineaCompra & { para: string }>>();
-      for (const i of finales) {
-        for (const l of i.lineas) {
-          if (!porCiudad.has(l.ciudad)) porCiudad.set(l.ciudad, new Map());
-          const mapa = porCiudad.get(l.ciudad)!;
-          const previa = mapa.get(l.id);
-          if (previa) {
-            previa.compra += l.compra; previa.bruta += l.bruta;
-            previa.retornoEsperado += l.retornoEsperado; previa.subtotal += l.subtotal;
-          } else {
-            mapa.set(l.id, { ...l, para: `${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""}` });
-          }
-        }
-      }
       const ciudadVenta = (c: string) => (c === "Black Market" ? "Caerleon" : c);
-      const crafteosPorCiudad = new Map<string, ParadaCompra["crafteos"]>();
-      const ventasPorCiudad = new Map<string, ParadaCompra["ventas"]>();
-      const precedencias: [string, string][] = [];
-      for (const i of finales) {
+      type PayloadAccion =
+        | { tipo: "comprar"; item: number; linea: LineaCompra & { para: string } }
+        | { tipo: "craftear"; item: number; crafteo: ParadaCompra["crafteos"][number] }
+        | { tipo: "vender"; item: number; venta: ParadaCompra["ventas"][number] };
+      const acciones: AccionRuta[] = [];
+      const payloads: PayloadAccion[] = [];
+      const comprasPorItem: number[][] = [];
+      finales.forEach((i, item) => {
         const nombre = `${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""}`;
-        const ciudadesMateriales = [...new Set(i.lineas.map((l) => l.ciudad))];
-        for (const ciudad of ciudadesMateriales) {
-          if (ciudad !== i.r.ciudadCrafteo) precedencias.push([ciudad, i.r.ciudadCrafteo]);
+        const compras: number[] = [];
+        for (const l of i.lineas) {
+          compras.push(acciones.length);
+          acciones.push({ ciudad: l.ciudad, deps: [] });
+          payloads.push({ tipo: "comprar", item, linea: { ...l, para: nombre } });
         }
-        const compraAqui = ciudadesMateriales.includes(i.r.ciudadCrafteo);
-        const compraAntes = ciudadesMateriales.some((c) => c !== i.r.ciudadCrafteo);
-        const origen = compraAqui && compraAntes
-          ? "con lo comprado aquí y antes"
-          : compraAntes ? "con lo comprado antes" : "con lo comprado aquí";
-        if (!crafteosPorCiudad.has(i.r.ciudadCrafteo)) crafteosPorCiudad.set(i.r.ciudadCrafteo, []);
+        comprasPorItem.push(compras);
         const esCebo = i.r.id.includes("FISHINGBAIT");
-        crafteosPorCiudad.get(i.r.ciudadCrafteo)!.push({
-          nombre, unidades: i.unidades, origen, retorno: i.r.retorno,
-          nota: esCebo ? "cebo sin bono de ciudad: mismo retorno en cualquier ciudad" : "",
+        const idxCrafteo = acciones.length;
+        acciones.push({ ciudad: i.r.ciudadCrafteo, deps: compras });
+        payloads.push({
+          tipo: "craftear", item,
+          crafteo: {
+            nombre, unidades: i.unidades, origen: "", retorno: i.r.retorno,
+            nota: esCebo ? "cebo sin bono de ciudad: mismo retorno en cualquier ciudad" : "",
+          },
         });
         for (const x of i.reparto) {
-          const ciudad = ciudadVenta(x.ciudad);
-          if (!ventasPorCiudad.has(ciudad)) ventasPorCiudad.set(ciudad, []);
-          ventasPorCiudad.get(ciudad)!.push({
-            nombre, unidades: x.unidades, precio: x.precio,
-            blackMarket: x.ciudad === "Black Market",
+          acciones.push({ ciudad: ciudadVenta(x.ciudad), deps: [idxCrafteo] });
+          payloads.push({
+            tipo: "vender", item,
+            venta: { nombre, unidades: x.unidades, precio: x.precio, blackMarket: x.ciudad === "Black Market" },
           });
-          if (i.r.ciudadCrafteo !== ciudad) precedencias.push([i.r.ciudadCrafteo, ciudad]);
         }
-      }
-      const paradasCiudades = [...new Set([...porCiudad.keys(), ...crafteosPorCiudad.keys(), ...ventasPorCiudad.keys()])];
+      });
       const tiempo = async (desde: string, hasta: string) => {
         if (desde === hasta) return { minutos: 0, rojas: 0 };
         try {
@@ -1469,43 +1459,59 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
             : null;
         } catch { return null; }
       };
-      // Matriz de tiempos entre base y paradas, en paralelo.
-      const nodos = [...new Set([ciudadBase, ...paradasCiudades])];
+      // Matriz de tiempos entre base y ciudades de la ruta, en paralelo.
+      const nodos = [...new Set([ciudadBase, ...acciones.map((a) => a.ciudad)])];
       const matriz = new Map<string, { minutos: number; rojas: number } | null>();
       await Promise.all(nodos.flatMap((a) => nodos.filter((b) => b !== a).map(async (b) => {
         matriz.set(`${a}>${b}`, await tiempo(a, b));
       })));
-      const costeTramo = (a: string, b: string) => matriz.get(`${a}>${b}`)?.minutos ?? 60; // sin ruta fija (Brecilien/HO): coste alto estimado
-      const permutar = (arr: string[]): string[][] =>
-        arr.length <= 1 ? [arr] : arr.flatMap((x, i) =>
-          permutar([...arr.slice(0, i), ...arr.slice(i + 1)]).map((resto) => [x, ...resto]));
-      let mejorOrden = paradasCiudades;
-      let mejorCoste = Infinity;
-      for (const orden of permutar(paradasCiudades)) {
-        const pos = new Map(orden.map((c, i) => [c, i]));
-        // Violar una precedencia = tener que volver a una ciudad: penaliza
-        // tanto que solo se acepta si es imposible hacerlo en una vuelta.
-        const violaciones = precedencias.filter(([a, b]) => (pos.get(a) ?? 0) > (pos.get(b) ?? 0)).length;
-        let coste = violaciones * 10000;
-        let desde = ciudadBase;
-        for (const c of orden) { coste += costeTramo(desde, c); desde = c; }
-        if (coste < mejorCoste) { mejorCoste = coste; mejorOrden = orden; }
-      }
+      const costeTramo = (a: string, b: string) =>
+        a === b ? 0 : matriz.get(`${a}>${b}`)?.minutos ?? 60; // sin ruta fija (Brecilien/HO): coste alto estimado
+      const visitas = optimizarRuta(acciones, ciudadBase, costeTramo);
+      const visitaDeAccion = new Map<number, number>();
+      visitas.forEach((v, idx) => v.acciones.forEach((a) => visitaDeAccion.set(a, idx)));
       const ordenadas: ParadaCompra[] = [];
+      const conteoVisitas = new Map<string, number>();
       let anterior = ciudadBase;
-      for (const ciudad of mejorOrden) {
-        const lineas = [...(porCiudad.get(ciudad)?.values() ?? [])];
-        const tramo = anterior === ciudad ? { minutos: 0, rojas: 0 } : matriz.get(`${anterior}>${ciudad}`) ?? null;
+      visitas.forEach((visita, idxVisita) => {
+        const lineasMap = new Map<string, LineaCompra & { para: string }>();
+        const crafteos: ParadaCompra["crafteos"] = [];
+        const ventas: ParadaCompra["ventas"] = [];
+        for (const idxAccion of visita.acciones) {
+          const payload = payloads[idxAccion];
+          if (payload.tipo === "comprar") {
+            const previa = lineasMap.get(payload.linea.id);
+            if (previa) {
+              previa.compra += payload.linea.compra; previa.bruta += payload.linea.bruta;
+              previa.retornoEsperado += payload.linea.retornoEsperado; previa.subtotal += payload.linea.subtotal;
+            } else {
+              lineasMap.set(payload.linea.id, { ...payload.linea });
+            }
+          } else if (payload.tipo === "craftear") {
+            const compras = comprasPorItem[payload.item];
+            const aqui = compras.some((c) => visitaDeAccion.get(c) === idxVisita);
+            const antes = compras.some((c) => (visitaDeAccion.get(c) ?? 0) < idxVisita);
+            const origen = aqui && antes
+              ? "con lo comprado aquí y antes"
+              : antes ? "con lo comprado antes" : "con lo comprado aquí";
+            crafteos.push({ ...payload.crafteo, origen });
+          } else {
+            ventas.push(payload.venta);
+          }
+        }
+        const lineas = [...lineasMap.values()];
+        const tramo = anterior === visita.ciudad ? { minutos: 0, rojas: 0 } : matriz.get(`${anterior}>${visita.ciudad}`) ?? null;
+        const numVisita = (conteoVisitas.get(visita.ciudad) ?? 0) + 1;
+        conteoVisitas.set(visita.ciudad, numVisita);
         ordenadas.push({
-          ciudad, lineas,
+          ciudad: visita.ciudad, visita: numVisita, lineas,
           subtotal: lineas.reduce((s, l) => s + l.subtotal, 0),
           minutosDesdeAnterior: tramo ? tramo.minutos : null,
           rojas: tramo?.rojas ?? 0,
-          crafteos: crafteosPorCiudad.get(ciudad) ?? [],
-          ventas: ventasPorCiudad.get(ciudad) ?? [],
+          crafteos, ventas,
         });
-        anterior = ciudad;
-      }
+        anterior = visita.ciudad;
+      });
 
       setBase(ciudadBase);
       setItems(finales);
@@ -1534,7 +1540,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       `Ruta (empieza en ${base}):`,
     ];
     paradas.forEach((p, idx) => {
-      txt.push(`${idx + 1}. ${p.ciudad} — ${etiquetaParada(p)}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija)"}`);
+      txt.push(`${idx + 1}. ${p.ciudad}${p.visita > 1 ? ` (${p.visita}ª visita)` : ""} — ${etiquetaParada(p)}${p.minutosDesdeAnterior !== null ? ` (~${fmt(p.minutosDesdeAnterior)} min${p.rojas ? `, ${p.rojas} zonas rojas` : ""})` : " (sin ruta fija)"}`);
       for (const l of p.lineas) {
         txt.push(`   🛒 COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo" : ""}) = ${fmt(l.subtotal)}${l.recargoPct >= 0.01 ? ` (⚠️ cantidad grande: precio medio est. ${fmt(l.precioMedio)}, +${(l.recargoPct * 100).toFixed(0)}%${l.sugerenciaReparto ? `; ${l.sugerenciaReparto}` : ""})` : ""}`);
       }
@@ -1595,7 +1601,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
           <p className="ruta-resumen">{(paradas[0]?.ciudad === base ? paradas.map((p) => p.ciudad) : [base, ...paradas.map((p) => p.ciudad)]).join(" → ")}</p>
           <div className="ruta-paradas">
           {paradas.map((p, idx) => (
-            <div className="ruta-tramo" key={p.ciudad}>
+            <div className="ruta-tramo" key={`${p.ciudad}-${idx}`}>
               {idx > 0 || p.ciudad !== base ? (
                 <div className="ruta-flecha" aria-hidden="true">
                   <span>↓</span>
@@ -1606,6 +1612,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
                 <div className="ruta-cabecera">
                   <span className="ruta-numero">{idx + 1}</span>
                   <strong className="ruta-ciudad">{p.ciudad}</strong>
+                  {p.visita > 1 && <span className="ruta-tag">{p.visita}ª visita</span>}
                   <span className="ruta-etiquetas">
                     {p.lineas.length > 0 && <span className="ruta-tag comprar">{p.crafteos.length || p.ventas.length ? "Comprar" : "Solo comprar"}</span>}
                     {p.crafteos.length > 0 && <span className="ruta-tag craftear">Craftear</span>}
@@ -1637,7 +1644,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
                   <div className="ruta-bloque vender">
                     <strong>💰 Vender aquí</strong>
                     {p.ventas.map((v) => (
-                      <div key={v.nombre}>{fmt(v.unidades)}× {v.nombre} <span className="muted">a {fmt(v.precio)}{v.blackMarket ? " · Black Market" : ""}</span></div>
+                      <div key={`${v.nombre}-${v.blackMarket}`}>{fmt(v.unidades)}× {v.nombre} <span className="muted">a {fmt(v.precio)}{v.blackMarket ? " · Black Market" : ""}</span></div>
                     ))}
                   </div>
                 )}
