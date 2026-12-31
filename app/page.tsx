@@ -786,6 +786,7 @@ export default function Home() {
   const itemBuscadoRef = useRef<string | null>(null);
   const busquedaSeq = useRef(0);
   const enCurso = useRef(false);
+  const versionRef = useRef<string | null>(null);
   const limiteRef = useRef<number>(0);
   const perfilRef = useRef(perfil); perfilRef.current = perfil;
   const ordenRef = useRef(orden); ordenRef.current = orden;
@@ -852,6 +853,13 @@ export default function Home() {
       const r = await fetch("/api/ranking", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil: p, filtros: { orden: ord, limite: 40 } }) });
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
+      // Despliegue nuevo con la pestaña abierta: recargar para no seguir
+      // viendo el bundle anterior (p. ej. ciudad de crafteo ya corregida).
+      if (d.version && versionRef.current && d.version !== versionRef.current) {
+        location.reload();
+        return;
+      }
+      if (d.version) versionRef.current = d.version;
       edadBaseMs = Date.now();
       setResultados(d.resultados);
       if (itemBuscadoRef.current) calcularBuscado(itemBuscadoRef.current, p);

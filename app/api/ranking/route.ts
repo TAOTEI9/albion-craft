@@ -264,6 +264,9 @@ export async function POST(req: Request) {
 
   return NextResponse.json({
     ok: true,
+    // Versión desplegada: si cambia entre refrescos, el cliente recarga
+    // para no seguir con el bundle anterior tras un despliegue.
+    version: process.env.VERCEL_GIT_COMMIT_SHA ?? "dev",
     servidor: perfil.servidor,
     generadoEn: ahora.toISOString(),
     preciosLeidosEn: new Date(preciosResultado.preciosLeidosEn).toISOString(),
