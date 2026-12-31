@@ -219,3 +219,31 @@ input.reparto-cantidad:disabled { opacity: .45; }
 .cifras > span.cifra-neg { border-color: rgba(255,107,94,.5); background: rgba(255,107,94,.09); }
 details.secundario { margin: 8px 0; }
 details.secundario summary { cursor: pointer; color: var(--accent); font-size: .85rem; }
+
+/* Favoritos y avisos de precio */
+button.estrella {
+  flex: none; background: none; border: 0; box-shadow: none; margin: 0;
+  padding: 4px 6px; font-size: 1.45rem; line-height: 1; color: var(--muted);
+}
+button.estrella.activa { color: var(--accent); }
+button.estrella:hover { filter: none; color: var(--accent); }
+.sugerencia-fila { display: flex; align-items: center; gap: 4px; }
+.sugerencia-fila button.sugerencia { flex: 1; min-width: 0; }
+.favoritos .row strong { font-size: 1.05rem; }
+button.pequeno-btn { margin-top: 0; padding: 6px 12px; font-size: .85rem; }
+.favorito-fila {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--line-soft); line-height: 1.45;
+}
+.favorito-fila:last-of-type { border-bottom: 0; }
+.favorito-fila.en-aviso {
+  background: rgba(87,217,119,.09); border-radius: 10px;
+  padding-left: 8px; padding-right: 8px;
+}
+.favorito-info { flex: 1; min-width: 0; }
+.favorito-umbral { flex: none; width: 118px; }
+.favorito-umbral label { margin: 0 0 3px; font-size: .72rem; }
+.favorito-umbral input { padding: 7px 9px; text-align: right; }
+.aviso-favorito {
+  border-left-color: var(--pos); background: rgba(87,217,119,.13); color: #d9f7df;
+}

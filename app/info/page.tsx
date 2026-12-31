@@ -110,7 +110,11 @@ export default function InfoPage() {
         crafteo los rellenas en «Mi perfil» y se guardan solo en tu
         dispositivo, para cargarse solos la próxima vez que entres. Nunca se
         guardan en un servidor ni hay cuenta: puedes apagar el guardado o
-        borrar el perfil guardado en «Mi perfil» cuando quieras. Los
+        borrar el perfil guardado en «Mi perfil» cuando quieras. Tus
+        favoritos (estrella en el top y el buscador) y sus avisos de precio
+        también se guardan solo en tu dispositivo y se recalculan con tu
+        perfil al abrir y en cada refresco; sin la web abierta no hay aviso
+        en segundo plano. Los
         portales de los Caminos que registres sí valen solo para esa visita.
         Más detalle en la{" "}
         <Link href="/privacidad">política de privacidad</Link>.

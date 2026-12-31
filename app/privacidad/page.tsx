@@ -53,6 +53,14 @@ export default function PrivacidadPage() {
             el perfil guardado en «Mi perfil» en cualquier momento.
           </li>
           <li>
+            <strong>Tus favoritos y avisos de precio</strong>, también solo en
+            tu dispositivo: los objetos que marques con la estrella y el
+            umbral de beneficio de cada aviso. El aviso se comprueba al abrir
+            la web y en cada refresco con la web abierta; no hay avisos en
+            segundo plano ni notificaciones si no das permiso en tu navegador.
+            Puedes quitar cada favorito con su estrella.
+          </li>
+          <li>
             <strong>Portales de los Caminos de Avalon</strong> que registres:
             tampoco se guardan; valen solo para esa visita y al recargar se
             pierden.

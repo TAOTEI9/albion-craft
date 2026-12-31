@@ -11,6 +11,7 @@ import {
   noGuardarPerfil,
 } from "@/lib/perfilGuardado";
 import AdSlot from "@/components/AdSlot";
+import { guardarFavoritos, leerFavoritos, type Favorito } from "@/lib/favoritos";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
 const edadTxt = (h: number | null) => h === null ? "sin dato" : h < 1 ? "hace <1 h" : h < 48 ? `hace ${Math.round(h)} h` : `hace ${Math.round(h / 24)} días`;
@@ -26,6 +27,19 @@ const esPrecioViejo = (h: number | null) => h !== null && h > PRECIO_VIEJO_HORAS
 // orden de compra del NPC, sin tarifa de orden.
 const etiquetaVenta = (v: { ciudad: string; esBlackMarket?: boolean }) =>
   v.esBlackMarket || v.ciudad === "Black Market" ? "Black Market (venta instantánea)" : v.ciudad;
+
+type InfoFavorito = { id: string; nombreEs: string; tier: number; enchant: number };
+
+function BotonFavorito({ activo, onClick }: { activo: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className={`estrella${activo ? " activa" : ""}`}
+      aria-label={activo ? "Quitar de favoritos" : "Añadir a favoritos"}
+      title={activo ? "Quitar de favoritos" : "Añadir a favoritos"}
+      onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClick(); }}>
+      {activo ? "★" : "☆"}
+    </button>
+  );
+}
 
 function IconoObjeto({ id, nombre, tam = 52 }: { id: string; nombre: string; tam?: number }) {
   const [fallo, setFallo] = useState(false);
@@ -487,11 +501,19 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
 }
 
 
-function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
+function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
+  r: Resultado; perfil: Perfil; esFavorito?: boolean; alAlternarFavorito?: () => void;
+}) {
   const [planAbierto, setPlanAbierto] = useState(false);
   return (
     <div className="muted">
       <AvisoLiquidez r={r} />
+      {alAlternarFavorito && (
+        <div className="row">
+          <span className="muted pequeno">{esFavorito ? "★ En favoritos: se recalcula en cada refresco." : "Guárdalo en favoritos para vigilar su beneficio."}</span>
+          <BotonFavorito activo={Boolean(esFavorito)} onClick={alAlternarFavorito} />
+        </div>
+      )}
       <div className="cifras">
         <span className={`principal ${r.beneficioUnidad >= 0 ? "cifra-pos" : "cifra-neg"}`}><small>Beneficio/ud</small><strong className={r.beneficioUnidad >= 0 ? "pos" : "neg"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)}</strong></span>
         <span><small>Coste/ud</small><strong>{fmt(r.costeUnidad)}</strong></span>
@@ -574,6 +596,15 @@ export default function Home() {
   const [itemBuscadoId, setItemBuscadoId] = useState<string | null>(null);
   const [calculoBuscado, setCalculoBuscado] = useState<CalculoBuscado | null>(null);
   const [estadoBuscado, setEstadoBuscado] = useState("");
+  // Favoritos guardados en este dispositivo, con aviso por umbral de
+  // beneficio/ud. Se recalculan con el perfil al abrir y en cada refresco.
+  const [favoritos, setFavoritos] = useState<Favorito[]>([]);
+  const [favCalculos, setFavCalculos] = useState<Record<string, CalculoBuscado | null>>({});
+  const [favCargando, setFavCargando] = useState(false);
+  const [permisoNotif, setPermisoNotif] = useState<string>("default");
+  const favoritosRef = useRef<Favorito[]>([]);
+  const favoritosCargadosRef = useRef(false);
+  const avisadosRef = useRef<Set<string>>(new Set());
   const itemBuscadoRef = useRef<string | null>(null);
   const busquedaSeq = useRef(0);
   const enCurso = useRef(false);
@@ -600,6 +631,40 @@ export default function Home() {
     }
   }, []);
 
+  const recalcularFavoritos = useCallback(async (p: Perfil, favs: Favorito[]) => {
+    if (favs.length === 0) { setFavCalculos({}); return; }
+    setFavCargando(true);
+    const entradas = await Promise.all(favs.map(async (f) => {
+      try {
+        const r = await fetch("/api/buscar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ perfil: p, id: f.id }) });
+        const d = await r.json();
+        return [f.id, r.ok && d.ok ? (d as CalculoBuscado) : null] as const;
+      } catch { return [f.id, null] as const; }
+    }));
+    const calculos = Object.fromEntries(entradas);
+    setFavCalculos(calculos);
+    setFavCargando(false);
+    // Aviso: beneficio/ud por encima del umbral. Notificación del
+    // navegador solo si dio permiso, una vez por visita y favorito
+    // hasta que vuelva a bajar del umbral.
+    for (const f of favs) {
+      const res = calculos[f.id]?.resultado;
+      const supera = f.umbral !== null && res !== undefined && res.beneficioUnidad > f.umbral;
+      if (supera && !avisadosRef.current.has(f.id)) {
+        avisadosRef.current.add(f.id);
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          try {
+            new Notification(`★ ${f.nombreEs} T${f.tier}${f.enchant ? `.${f.enchant}` : ""}: +${fmt(res.beneficioUnidad)} plata/ud`, {
+              body: `Supera tu aviso de ${fmt(f.umbral!)} plata/ud. Vender en ${etiquetaVenta(res.venta)}.`,
+            });
+          } catch { /* el aviso visual de la web sigue ahí */ }
+        }
+      } else if (!supera) {
+        avisadosRef.current.delete(f.id);
+      }
+    }
+  }, []);
+
   const cargarRanking = useCallback(async (p: Perfil, ord: string) => {
     if (enCurso.current) return; // sin solapar peticiones
     enCurso.current = true;
@@ -610,6 +675,7 @@ export default function Home() {
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
       setResultados(d.resultados);
       if (itemBuscadoRef.current) calcularBuscado(itemBuscadoRef.current, p);
+      recalcularFavoritos(p, favoritosRef.current);
       const leidos = d.preciosLeidosEn ? new Date(d.preciosLeidosEn) : new Date(d.generadoEn);
       setUltima(leidos);
       limiteRef.current = Date.now() + intervaloMs.current;
@@ -621,7 +687,7 @@ export default function Home() {
     }
     enCurso.current = false;
     setCargando(false);
-  }, [calcularBuscado]);
+  }, [calcularBuscado, recalcularFavoritos]);
 
   const alEscribirBusqueda = (texto: string) => {
     setBusqueda(texto);
@@ -656,6 +722,11 @@ export default function Home() {
   // Sin cuenta: si el jugador dejó su perfil guardado en este dispositivo
   // se carga solo al entrar; si no, valores por defecto (Europe, Premium).
   useEffect(() => {
+    const favs = leerFavoritos();
+    setFavoritos(favs);
+    favoritosRef.current = favs;
+    favoritosCargadosRef.current = true;
+    if (typeof Notification !== "undefined") setPermisoNotif(Notification.permission);
     const guardado = leerPerfilGuardado();
     setGuardarPerfil(guardado.guardar);
     const inicial = guardado.perfil ?? PERFIL_POR_DEFECTO;
@@ -684,6 +755,38 @@ export default function Home() {
     setGuardarPerfil(false);
     setAviso("Perfil guardado borrado de este dispositivo. Lo de esta visita no se guardará.");
   };
+
+  useEffect(() => {
+    favoritosRef.current = favoritos;
+    if (favoritosCargadosRef.current) guardarFavoritos(favoritos);
+  }, [favoritos]);
+
+  const esFavorito = (id: string) => favoritos.some((f) => f.id === id);
+  const alternarFavorito = (info: InfoFavorito, beneficioActual?: number) => {
+    if (esFavorito(info.id)) {
+      setFavoritos(favoritos.filter((f) => f.id !== info.id));
+      avisadosRef.current.delete(info.id);
+    } else {
+      // Umbral inicial: el beneficio de ahora, para avisar si sube de ahí.
+      const nuevo: Favorito = { ...info, umbral: beneficioActual !== undefined ? Math.floor(beneficioActual) : null };
+      const favs = [...favoritos, nuevo];
+      setFavoritos(favs);
+      recalcularFavoritos(perfilRef.current, favs);
+    }
+  };
+  const cambiarUmbral = (id: string, texto: string) => {
+    const n = texto.trim() === "" ? null : Number(texto);
+    setFavoritos(favoritos.map((f) => f.id === id ? { ...f, umbral: n !== null && Number.isFinite(n) ? n : null } : f));
+    avisadosRef.current.delete(id);
+  };
+  const pedirNotificaciones = async () => {
+    if (typeof Notification === "undefined") { setPermisoNotif("unsupported"); return; }
+    try { setPermisoNotif(await Notification.requestPermission()); } catch { /* sin permiso */ }
+  };
+  const favoritosEnAviso = favoritos.filter((f) => {
+    const res = favCalculos[f.id]?.resultado;
+    return f.umbral !== null && res !== undefined && res.beneficioUnidad > f.umbral;
+  });
 
   // Refresco automático cada 15 min con la página abierta: cuenta atrás
   // visible, no se reinicia al tocar el perfil y, si la pestaña estuvo
@@ -732,6 +835,61 @@ export default function Home() {
           {info && <p className="muted">{info}</p>}
           <p className="muted pequeno">Beneficio neto ya con materiales, retorno, foco e impuestos. Precios de jugadores (AODP), no en tiempo real: mira la antigüedad de cada precio.</p>
 
+          {favoritosEnAviso.length > 0 && (
+            <div className="aviso aviso-favorito" role="alert">
+              🔔 <strong>Aviso de favoritos:</strong>{" "}
+              {favoritosEnAviso.map((f) => {
+                const res = favCalculos[f.id]!.resultado!;
+                return `${f.nombreEs} T${f.tier}${f.enchant ? `.${f.enchant}` : ""} a +${fmt(res.beneficioUnidad)} plata/ud (tu aviso: ${fmt(f.umbral!)})`;
+              }).join(" · ")}
+            </div>
+          )}
+
+          <div className="card favoritos">
+            <div className="row">
+              <strong>★ Favoritos</strong>
+              {favoritos.length > 0 && permisoNotif === "default" && (
+                <button className="secundario pequeno-btn" onClick={pedirNotificaciones}>Activar notificaciones</button>
+              )}
+            </div>
+            {favoritos.length === 0 ? (
+              <p className="muted pequeno">Pulsa la ☆ de un objeto del top o del buscador para vigilarlo aquí. Se guarda en este dispositivo, sin cuenta.</p>
+            ) : (
+              <>
+                <p className="muted pequeno">Recalculados con tu perfil al abrir y en cada refresco (15 min). Sin la web abierta no hay aviso en segundo plano.{permisoNotif === "denied" && " Notificaciones bloqueadas en el navegador: el aviso saldrá solo en la web."}</p>
+                {favoritos.map((f) => {
+                  const calc = favCalculos[f.id];
+                  const res = calc?.resultado;
+                  const enAviso = f.umbral !== null && res !== undefined && res.beneficioUnidad > f.umbral;
+                  return (
+                    <div className={`favorito-fila${enAviso ? " en-aviso" : ""}`} key={f.id}>
+                      <IconoObjeto id={f.id} nombre={f.nombreEs} tam={40} />
+                      <span className="objeto-info favorito-info">
+                        <strong>{f.nombreEs}</strong> <span className="tier">T{f.tier}{f.enchant ? `.${f.enchant}` : ""}</span>
+                        {enAviso && <> <span className="alerta-roja">🔔 supera tu aviso</span></>}<br />
+                        {res ? (
+                          <span className="muted">
+                            <span className={res.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{res.beneficioUnidad >= 0 ? "+" : ""}{fmt(res.beneficioUnidad)} plata/ud</span>
+                            {" · "}<span className={`potencial ${res.potencialDiario >= 0 ? "pos" : "neg"}`}>{fmt(res.potencialDiario)}/día</span>
+                            {res.volumenDiario !== null && <> · {fmt(res.volumenDiario)}/día</>}
+                            {" · vender en "}{etiquetaVenta(res.venta)}
+                            {(res.volumenTotalMercados ?? 99) < 5 && <> · <span className="alerta-roja">⚠️ casi no se compra</span></>}
+                          </span>
+                        ) : <span className="muted">{favCargando ? "Calculando…" : calc === null ? "Sin cálculo con los precios actuales." : "Calculando…"}</span>}
+                      </span>
+                      <span className="favorito-umbral">
+                        <label htmlFor={`umbral-${f.id}`}>Avisar si supera</label>
+                        <input id={`umbral-${f.id}`} type="number" inputMode="numeric" placeholder="sin aviso"
+                          value={f.umbral ?? ""} onChange={(e) => cambiarUmbral(f.id, e.target.value)} />
+                      </span>
+                      <BotonFavorito activo onClick={() => alternarFavorito(f)} />
+                    </div>
+                  );
+                })}
+              </>
+            )}
+          </div>
+
           <div className="card buscador">
             <label htmlFor="buscador-item">Buscar un objeto (T4–T8)</label>
             <input id="buscador-item" type="search" value={busqueda} placeholder="Ej.: espada ancha, espada ancha t6.2, broadsword…"
@@ -743,11 +901,14 @@ export default function Home() {
             {sugerencias.length > 0 && (
               <div className="sugerencias">
                 {sugerencias.map((s) => (
-                  <button key={s.id} className="sugerencia" onClick={() => elegirSugerencia(s)}>
-                    <IconoObjeto id={s.id} nombre={s.nombreEs} tam={36} />
-                    <span className="objeto-info"><strong>{s.nombreEs}</strong> <span className="tier">T{s.tier}{s.enchant ? `.${s.enchant}` : ""}</span><br />
-                    <span className="muted">{s.nombre} · {s.categoria}</span></span>
-                  </button>
+                  <div key={s.id} className="sugerencia-fila">
+                    <button className="sugerencia" onClick={() => elegirSugerencia(s)}>
+                      <IconoObjeto id={s.id} nombre={s.nombreEs} tam={36} />
+                      <span className="objeto-info"><strong>{s.nombreEs}</strong> <span className="tier">T{s.tier}{s.enchant ? `.${s.enchant}` : ""}</span><br />
+                      <span className="muted">{s.nombre} · {s.categoria}</span></span>
+                    </button>
+                    <BotonFavorito activo={esFavorito(s.id)} onClick={() => alternarFavorito(s)} />
+                  </div>
                 ))}
               </div>
             )}
@@ -777,7 +938,9 @@ export default function Home() {
                     </div>
                     {(calculoBuscado.avisos ?? []).map((a, i) => <div className="aviso" key={i}>{a}</div>)}
                     {calculoBuscado.calculable && calculoBuscado.resultado && (
-                      <DetalleResultado r={calculoBuscado.resultado} perfil={perfil} />
+                      <DetalleResultado r={calculoBuscado.resultado} perfil={perfil}
+                        esFavorito={esFavorito(calculoBuscado.item.id)}
+                        alAlternarFavorito={() => alternarFavorito(calculoBuscado.item, calculoBuscado.resultado!.beneficioUnidad)} />
                     )}
                     {!calculoBuscado.calculable && calculoBuscado.preciosCrudos && (
                       <div className="muted">
@@ -814,13 +977,15 @@ export default function Home() {
               <summary>
                 <span className="rango">{i + 1}</span>
                 <IconoObjeto id={r.id} nombre={r.nombreEs || r.nombre} />
+                <BotonFavorito activo={esFavorito(r.id)} onClick={() => alternarFavorito({ id: r.id, nombreEs: r.nombreEs || r.nombre, tier: r.tier, enchant: r.enchant }, r.beneficioUnidad)} />
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
                   <span className="muted"> · </span><span className={`potencial ${r.potencialDiario >= 0 ? "pos" : "neg"}`}>{fmt(r.potencialDiario)}/día</span><span className="muted"> · vender en {etiquetaVenta(r.venta)}{r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día</>}{perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}{(r.volumenTotalMercados ?? 99) < 5 && <> · <span className="alerta-roja">⚠️ casi no se compra</span></>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · <span className="alerta-inline">⚠️ sin ventas ahí</span></>}</span>
                 </span>
               </summary>
-              <DetalleResultado r={r} perfil={perfil} />
+              <DetalleResultado r={r} perfil={perfil} esFavorito={esFavorito(r.id)}
+                alAlternarFavorito={() => alternarFavorito({ id: r.id, nombreEs: r.nombreEs || r.nombre, tier: r.tier, enchant: r.enchant }, r.beneficioUnidad)} />
             </details>
           ))}
           <AdSlot />
