@@ -1237,7 +1237,7 @@ type ParadaCompra = {
   subtotal: number;
   minutosDesdeAnterior: number | null;
   rojas: number;
-  crafteos: { nombre: string; unidades: number; origen: string }[];
+  crafteos: { nombre: string; unidades: number; origen: string; retorno: number; nota: string }[];
   ventas: { nombre: string; unidades: number; precio: number; blackMarket: boolean }[];
 };
 
@@ -1443,7 +1443,11 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
           ? "con lo comprado aquí y antes"
           : compraAntes ? "con lo comprado antes" : "con lo comprado aquí";
         if (!crafteosPorCiudad.has(i.r.ciudadCrafteo)) crafteosPorCiudad.set(i.r.ciudadCrafteo, []);
-        crafteosPorCiudad.get(i.r.ciudadCrafteo)!.push({ nombre, unidades: i.unidades, origen });
+        const esCebo = i.r.id.includes("FISHINGBAIT");
+        crafteosPorCiudad.get(i.r.ciudadCrafteo)!.push({
+          nombre, unidades: i.unidades, origen, retorno: i.r.retorno,
+          nota: esCebo ? "cebo sin bono de ciudad: mismo retorno en cualquier ciudad" : "",
+        });
         for (const x of i.reparto) {
           const ciudad = ciudadVenta(x.ciudad);
           if (!ventasPorCiudad.has(ciudad)) ventasPorCiudad.set(ciudad, []);
@@ -1534,7 +1538,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
       for (const l of p.lineas) {
         txt.push(`   🛒 COMPRAR ${fmt(l.compra)}× ${l.nombre} a ${fmt(l.precio)} (${edadTxt(l.edadHoras)}${esPrecioViejo(l.edadHoras) ? ", ⚠️ precio viejo" : ""}) = ${fmt(l.subtotal)}${l.recargoPct >= 0.01 ? ` (⚠️ cantidad grande: precio medio est. ${fmt(l.precioMedio)}, +${(l.recargoPct * 100).toFixed(0)}%${l.sugerenciaReparto ? `; ${l.sugerenciaReparto}` : ""})` : ""}`);
       }
-      for (const c of p.crafteos) txt.push(`   🔨 CRAFTEAR ${fmt(c.unidades)}× ${c.nombre} (${c.origen})`);
+      for (const c of p.crafteos) txt.push(`   🔨 CRAFTEAR ${fmt(c.unidades)}× ${c.nombre} (${c.origen}; retorno ${(c.retorno * 100).toFixed(1)}%${c.nota ? `; ${c.nota}` : ""})`);
       for (const v of p.ventas) txt.push(`   💰 VENDER ${fmt(v.unidades)}× ${v.nombre} a ${fmt(v.precio)}${v.blackMarket ? " (Black Market)" : ""}`);
     });
     txt.push("", "Neto tras retorno. Confirma precios en el juego.");
@@ -1625,7 +1629,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
                   <div className="ruta-bloque craftear">
                     <strong>🔨 Craftear aquí</strong>
                     {p.crafteos.map((c) => (
-                      <div key={c.nombre}>{fmt(c.unidades)}× {c.nombre} <span className="muted">({c.origen})</span></div>
+                      <div key={c.nombre}>{fmt(c.unidades)}× {c.nombre} <span className="muted">({c.origen} · retorno {(c.retorno * 100).toFixed(1)}%{c.nota ? ` · ${c.nota}` : ""})</span></div>
                     ))}
                   </div>
                 )}

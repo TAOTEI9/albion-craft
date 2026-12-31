@@ -432,7 +432,12 @@ export function bonusProduccion(
   bonoDiario: BonoDiario[] = [],
   zona: ZonaResuelta = { zona: null, bioma: null, calidad: null, aviso: null },
 ): BonusProduccion {
-  const diario = bonoDiario.find((b) => b.categoria === item.categoria)?.valor ?? 0;
+  // Los cebos no traen craftingcategory en el archivo del juego y no hay
+  // modificador "bait" en craftingmodifiers: no tienen ciudad de bono
+  // (Caerleon da +15 a la comida, pero el cebo no cuenta como food para
+  // el bono local) ni bono diario. Solo el +18 base de cualquier ciudad.
+  const esCebo = item.subcategoria === "bait" || item.linea === "FISHINGBAIT";
+  const diario = esCebo ? 0 : bonoDiario.find((b) => b.categoria === item.categoria)?.valor ?? 0;
   // Sin coste de foco en el archivo (cebos) no hay retorno de foco gratis:
   // se calcula sin foco aunque el perfil lo tenga activado.
   const foco = conFoco && item.focoBase > 0 ? 59 : 0;
@@ -451,7 +456,7 @@ export function bonusProduccion(
       // Especialidad del bioma = las categorías cuya ciudad de bono es la
       // ciudad del bioma (Forest→Lymhurst: espadas, arcos, arcano…).
       const ciudadBioma = zona.bioma ? BIOMA_A_CIUDAD[zona.bioma] : null;
-      esEspecialidad = Boolean(ciudadBioma && item.ciudadBono === ciudadBioma);
+      esEspecialidad = !esCebo && Boolean(ciudadBioma && item.ciudadBono === ciudadBioma);
       if (esEspecialidad && zona.calidad) {
         especialidad = HO_CALIDAD[zona.calidad - 1] + HO_ESPECIALISTA[poder - 1];
       }
@@ -459,11 +464,12 @@ export function bonusProduccion(
   } else {
     base = 18; // bonus de ciudad real
     if (perfil.lugarCrafteo === "ciudad-bono") {
-      ciudadCrafteo = item.ciudadBono ?? perfil.ciudadNormal;
-      esEspecialidad = Boolean(item.ciudadBono);
+      ciudadCrafteo = esCebo ? perfil.ciudadNormal : item.ciudadBono ?? perfil.ciudadNormal;
+      esEspecialidad = !esCebo && Boolean(item.ciudadBono);
     } else {
       ciudadCrafteo = perfil.ciudadNormal;
       esEspecialidad =
+        !esCebo &&
         Boolean(item.ciudadBono) &&
         normalizarTexto(perfil.ciudadNormal) === normalizarTexto(item.ciudadBono ?? "");
     }

@@ -21,8 +21,11 @@
 // crafteo (armas, armaduras, off-hands, capas, bolsas, herramientas, equipo
 // de recolección, comida, pociones y refinados), más los consumibles
 // T1-T3 (comida y pociones) y los cebos de pesca T1/T3/T5, que no traen
-// craftingcategory en el archivo pero se cocinan como comida (bono de
-// Caerleon) y se venden por miles al día: dejarlos fuera escondía, p. ej.,
+// craftingcategory en el archivo: se cocinan en el Cook y su spec es de
+// cocina, pero sin categoría no reciben el +15 de comida de Caerleon ni
+// bono diario (no hay modificador "bait" en craftingmodifiers); solo el
+// +18 base de cualquier ciudad. Se venden por miles al día: dejarlos
+// fuera escondía, p. ej.,
 // el cebo extravagante T3. Se expanden encantamientos
 // .1-.4 como variantes con id estilo AODP (T4_MAIN_SWORD@1,
 // T4_METALBAR_LEVEL1@1). Se excluye la carnicería (meat_*): es otro sistema
@@ -144,7 +147,8 @@ async function main() {
     const receta = elegirReceta(recetaRaw);
     if (!receta) return null;
     const baseId = it["@uniquename"];
-    // Los cebos no traen craftingcategory: se cocinan, categoría comida.
+    // Los cebos no traen craftingcategory: categoría comida solo para
+    // spec/familia; ciudadBono queda null (sin especialidad de ciudad).
     const categoria = it["@craftingcategory"] ?? (baseId.includes("FISHINGBAIT") ? "food" : undefined);
     const cantidadCraft = Math.max(1, numero(receta["@amountcrafted"], 1));
     const materiales = comoArray(receta.craftresource).map((m) => {
@@ -196,7 +200,7 @@ async function main() {
       categoria,
       subcategoria: it["@shopsubcategory2"] ?? it["@shopsubcategory1"] ?? categoria,
       linea: baseId.replace(/^T\d_/, "").replace(/_LEVEL\d$/, ""),
-      ciudadBono: ciudadPorCategoria.get(categoria) ?? null,
+      ciudadBono: baseId.includes("FISHINGBAIT") ? null : ciudadPorCategoria.get(categoria) ?? null,
       refinado: Boolean(esRefinado),
       receta: materiales.map(({ _uniqueName, ...m }) => m),
       cantidadCraft,
