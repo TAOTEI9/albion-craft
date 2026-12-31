@@ -10,8 +10,8 @@
   --muted: #bfae8f;
   --accent: #e8b34b;
   --accent-2: #c47f2a;
-  --pos: #8fd67f;
-  --neg: #e07a6a;
+  --pos: #57d977; --ambar: #f0b84a;
+  --neg: #ff6b5e;
   --radius: 16px;
   --shadow: 0 10px 30px rgba(0, 0, 0, .45);
 }
@@ -31,6 +31,10 @@ h2 { font-family: Georgia, "Times New Roman", serif; font-size: 1.3rem; margin: 
 p { line-height: 1.55; }
 .muted { color: var(--muted); font-size: .92rem; }
 .pos { color: var(--pos); } .neg { color: var(--neg); }
+.dorado { color: var(--accent); }
+.alerta-inline { color: var(--ambar); font-weight: 700; }
+.alerta-roja { color: var(--neg); font-weight: 800; }
+.cifra-grande { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
 
 /* Hero */
 .hero {
@@ -88,7 +92,9 @@ details.card[open] { border-color: var(--line); }
 }
 .objeto-info { line-height: 1.45; }
 .tier { color: var(--accent); font-size: .85rem; font-weight: 700; }
-.beneficio { font-weight: 800; font-variant-numeric: tabular-nums; }
+.beneficio { font-weight: 800; font-size: 1.18rem; font-variant-numeric: tabular-nums; }
+.potencial { font-weight: 800; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.objeto-info strong:first-child { font-size: 1.05rem; }
 .material { display: inline-flex; align-items: center; gap: 5px; margin: 2px 10px 2px 0; }
 .material .icono-objeto { border-radius: 6px; padding: 1px; }
 .row { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
@@ -125,11 +131,13 @@ button.secundario {
   border: 1px solid var(--accent-2); box-shadow: none;
 }
 .aviso {
-  border-left: 4px solid var(--accent); padding: 10px 14px;
-  background: rgba(232,179,75,.08); border-radius: 10px; margin: 12px 0; font-size: .92rem;
+  border-left: 4px solid var(--ambar); padding: 10px 14px;
+  background: rgba(240,184,74,.09); border-radius: 10px; margin: 12px 0; font-size: .92rem;
+  color: #f3d9a4;
 }
 .aviso-grave {
-  border-left-color: #e05d4d; background: rgba(224,93,77,.12); color: var(--text);
+  border-left-color: var(--neg); background: rgba(255,107,94,.14);
+  color: #ffd9d4; font-weight: 600;
 }
 ol { line-height: 1.7; padding-left: 22px; }
 a { color: var(--accent); }
@@ -204,6 +212,10 @@ input.reparto-cantidad:disabled { opacity: .45; }
   border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px;
 }
 .cifras small { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
-.cifras strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--text); }
+.cifras strong { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--text); }
+.cifras > span.principal { flex: 1 1 150px; }
+.cifras > span.principal strong { font-size: 1.65rem; line-height: 1.15; }
+.cifras > span.cifra-pos { border-color: rgba(87,217,119,.45); background: rgba(87,217,119,.08); }
+.cifras > span.cifra-neg { border-color: rgba(255,107,94,.5); background: rgba(255,107,94,.09); }
 details.secundario { margin: 8px 0; }
 details.secundario summary { cursor: pointer; color: var(--accent); font-size: .85rem; }
