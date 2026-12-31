@@ -36,6 +36,12 @@ const esPrecioViejo = (h: number | null) => h !== null && h > PRECIO_VIEJO_HORAS
 // orden de compra del NPC, sin tarifa de orden.
 const etiquetaVenta = (v: { ciudad: string; esBlackMarket?: boolean }) =>
   v.esBlackMarket || v.ciudad === "Black Market" ? "Black Market (venta instantánea)" : v.ciudad;
+// Sin especialidad de ciudad (cebos): mismo retorno en cualquier ciudad,
+// así que se craftea donde se compra o se vende, sin viaje extra.
+const notaSinBonoCiudad = (r: { ciudadBono?: string | null; lugarCrafteo?: string }) =>
+  r.ciudadBono || r.lugarCrafteo === "ho"
+    ? ""
+    : " · mismo retorno en cualquier ciudad: craftea donde compres/vendas";
 
 type InfoFavorito = { id: string; nombreEs: string; tier: number; enchant: number };
 
@@ -97,6 +103,7 @@ function nombreMaterial(id: string, nombreEs?: string | null): string {
 
 type Resultado = {
   id: string; nombre: string; nombreEs: string; tier: number; enchant: number; categoria: string;
+  ciudadBono?: string | null; lugarCrafteo?: string;
   ciudadCrafteo: string; esEspecialidad: boolean; retorno: number;
   bonus: { base: number; especialidad: number; foco: number; diario: number; total: number };
   materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; artefacto?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null; preciosPorCiudad?: { ciudad: string; precio: number; edadHoras: number | null; precioViejo: boolean }[] }[];
@@ -435,7 +442,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
     const lineasTxt: string[] = [
       `Plan de crafteo: ${fmt(plan.unidades)}× ${r.nombreEs || r.nombre} T${r.tier}${r.enchant ? `.${r.enchant}` : ""}`,
       ...(via && via.tipo !== "directa" ? [`Vía: ${via.etiqueta} (encantar, sin retorno)`] : []),
-      `Craftear: ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (esperado según calidad al craftear, estimación)" : ""}`,
+      `Craftear: ${r.ciudadCrafteo} (retorno ${(r.retorno * 100).toFixed(1)}%${notaSinBonoCiudad(r)}) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${r.venta.calidadEsperada ? " (esperado según calidad al craftear, estimación)" : ""}`,
       `Reparto (${fmt(sumaReparto)} de ${fmt(plan.unidades)} ud):`,
       ...filasReparto.filter((f) => f.cantidad > 0).map((f) =>
         `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"} (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioViejo ? ", ⚠️ precio viejo: confírmalo en el juego" : ""}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""}) = ${fmt(f.ingresos)} netos${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
@@ -514,7 +521,7 @@ function PlanCrafteo({ r: rOriginal, perfil }: { r: Resultado; perfil: Perfil })
       ) : (
         <>
           <p className="muted">
-            <strong>{fmt(plan.unidades)} ud</strong>{plan.porCrafteo > 1 && <> ({fmt(plan.crafteos)}×{plan.porCrafteo})</>} · craftear: <strong>{r.ciudadCrafteo}</strong> (retorno {(r.retorno * 100).toFixed(1)}%) · vender: <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)})
+            <strong>{fmt(plan.unidades)} ud</strong>{plan.porCrafteo > 1 && <> ({fmt(plan.crafteos)}×{plan.porCrafteo})</>} · craftear: <strong>{r.ciudadCrafteo}</strong> (retorno {(r.retorno * 100).toFixed(1)}%{notaSinBonoCiudad(r)}) · vender: <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)})
           </p>
           <div className="cifras">
             <span className={`principal ${beneficioReparto >= 0 ? "cifra-pos" : "cifra-neg"}`}><small>Beneficio</small><strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{beneficioReparto >= 0 ? "+" : ""}{fmt(beneficioReparto)}</strong></span>
@@ -664,7 +671,7 @@ function DetalleResultado({ r, perfil, esFavorito, alAlternarFavorito }: {
         <span><small>ROI</small><strong className={r.roi >= 0 ? "pos" : "neg"}>{(r.roi * 100).toFixed(0)}%</strong></span>
       </div>
       <p className="muted">
-        Craftear: <strong>{r.ciudadCrafteo}</strong>{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}%<br />
+        Craftear: <strong>{r.ciudadCrafteo}</strong>{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}%{notaSinBonoCiudad(r)}<br />
         Vender: <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}) · neto {fmt(r.venta.ingresoNeto)}/ud
         {(r.venta.precioMercadoFino || r.venta.avisoMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
         {r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día ahí{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día total</>}</>}
@@ -1436,14 +1443,14 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
           payloads.push({ tipo: "comprar", item, linea: { ...l, para: nombre } });
         }
         comprasPorItem.push(compras);
-        const esCebo = i.r.id.includes("FISHINGBAIT");
+        const sinBono = !i.r.ciudadBono && i.r.lugarCrafteo !== "ho";
         const idxCrafteo = acciones.length;
         acciones.push({ ciudad: i.r.ciudadCrafteo, deps: compras });
         payloads.push({
           tipo: "craftear", item,
           crafteo: {
             nombre, unidades: i.unidades, origen: "", retorno: i.r.retorno,
-            nota: esCebo ? "cebo sin bono de ciudad: mismo retorno en cualquier ciudad" : "",
+            nota: sinBono ? "sin bono de ciudad: mismo retorno en cualquier ciudad, craftea donde compres/vendas" : "",
           },
         });
         for (const x of i.reparto) {
@@ -1593,7 +1600,7 @@ function PlanDia({ perfil }: { perfil: Perfil }) {
                 </span>
               </div>
               <p className="muted">
-                Craftear: <strong>{i.r.ciudadCrafteo}</strong> (retorno {(i.r.retorno * 100).toFixed(1)}%) · vender{" "}
+                Craftear: <strong>{i.r.ciudadCrafteo}</strong> (retorno {(i.r.retorno * 100).toFixed(1)}%{notaSinBonoCiudad(i.r)}) · vender{" "}
                 {i.reparto.map((x, j) => (
                   <span key={x.ciudad}>{j > 0 && ", "}<strong>{fmt(x.unidades)} en {etiquetaVenta({ ciudad: x.ciudad })}</strong> a {fmt(x.precio)} <span className="pequeno">({fmt(x.volumen)}/día)</span></span>
                 ))}

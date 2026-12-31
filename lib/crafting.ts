@@ -1035,6 +1035,25 @@ export function calcularCraft(
     edadHoras: null, impuesto: 0, setup: 0, ingresoNeto: 0, esBlackMarket: false,
   };
   const alternativa = opcionesVenta[1] ?? null;
+  // Sin especialidad de ciudad (cebos y similares) el retorno es el
+  // mismo en cualquier ciudad real: no mandes a la ciudad normal del
+  // perfil por defecto, que añade un viaje arbitrario. Craftea donde
+  // ya estás: si compras algún material en la ciudad de venta, ahí
+  // (comprar + craftear + vender en la misma parada); si no, en la
+  // ciudad de la compra principal. En HO no se toca: ahí el retorno
+  // sí depende del hideout elegido.
+  let ciudadCrafteo = principal.ciudadCrafteo;
+  if (perfil.lugarCrafteo !== "ho" && !item.ciudadBono && materiales.length > 0) {
+    const compraPorCiudad = new Map<string, number>();
+    for (const m of materiales) {
+      compraPorCiudad.set(m.ciudadCompra, (compraPorCiudad.get(m.ciudadCompra) ?? 0) + m.costeBruto);
+    }
+    const ciudadVenta = venta.esBlackMarket ? null : venta.ciudad;
+    ciudadCrafteo =
+      ciudadVenta && compraPorCiudad.has(ciudadVenta)
+        ? ciudadVenta
+        : [...compraPorCiudad.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  }
   const ingresoNeto = venta.ingresoNeto;
   // El foco también sube la calidad: el ingreso esperado de cada
   // escenario es el de su mejor vía con su distribución.
@@ -1087,7 +1106,7 @@ export function calcularCraft(
     cantidadCraft: Math.max(1, item.cantidadCraft),
     ciudadBono: item.ciudadBono,
     lugarCrafteo: perfil.lugarCrafteo,
-    ciudadCrafteo: principal.ciudadCrafteo,
+    ciudadCrafteo,
     esEspecialidad: principal.esEspecialidad,
     bonus: {
       base: principal.base,
