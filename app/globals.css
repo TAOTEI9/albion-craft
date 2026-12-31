@@ -195,3 +195,15 @@ label.compra input[type="checkbox"] { margin-top: 4px; width: 18px; height: 18px
 .reparto-info { min-width: 0; }
 input.reparto-cantidad { flex: none; width: 104px; padding: 8px 10px; text-align: right; }
 input.reparto-cantidad:disabled { opacity: .45; }
+
+/* Limpieza: cifras clave grandes, secundario pequeño/plegado */
+.pequeno { font-size: .8rem; }
+.cifras { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.cifras > span {
+  flex: 1 1 96px; background: rgba(0,0,0,.3); border: 1px solid var(--line-soft);
+  border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px;
+}
+.cifras small { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
+.cifras strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--text); }
+details.secundario { margin: 8px 0; }
+details.secundario summary { cursor: pointer; color: var(--accent); font-size: .85rem; }

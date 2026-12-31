@@ -998,12 +998,12 @@ export function calcularCraft(
     : ingresoNeto;
   if (conCalidad && venta.calidadEsperada?.calidades.some((c) => c.estimado && c.calidad > 1)) {
     avisos.push(
-      "Calidad esperada estimada: alguna calidad no tiene precio fresco en el mercado de venta y se valora al precio de la calidad inferior.",
+      "Calidad esperada: alguna calidad sin precio fresco, valorada como la inferior.",
     );
   }
   if (venta.esBlackMarket) {
     avisos.push(
-      "La mejor venta es en el Black Market: hay que transportar el objeto a Caerleon cruzando zonas rojas (riesgo full loot) para venderlo al instante.",
+      "Black Market: transporte a Caerleon por zonas rojas (full loot).",
     );
   }
 
@@ -1223,10 +1223,10 @@ export function ajustarVentaAHistorico(
       },
       avisos: [
         ...resultado.avisos,
-        "Sin ventas registradas en 7 días en ningún mercado: precio de venta sin validar, beneficio teórico.",
+        "Sin ventas en 7 días: beneficio teórico.",
         ...(resultado.venta.precioAjustado
           ? [
-              `El precio en ${resultado.venta.ciudad} estaba muy por encima del resto de mercados y se ha capado provisionalmente; sin historial no se puede validar.`,
+              `Precio en ${resultado.venta.ciudad} capado; sin historial que lo valide.`,
             ]
           : []),
       ],
@@ -1390,7 +1390,7 @@ export function ajustarVentaAHistorico(
   const nombreVia = (o: OpcionVenta) =>
     o.esBlackMarket ? "Black Market (venta instantánea)" : o.ciudad;
   const avisoCapada = (o: OpcionVenta) =>
-    `Precio muy por encima de la media, mercado fino: la orden en ${nombreVia(o)}${o.precioOriginal ? ` (${Math.round(o.precioOriginal).toLocaleString("es-ES")})` : ""} supera 1,2× el precio medio real de los últimos 7 días en ese mercado${o.calidadEsperada ? " en alguna calidad" : ""}, así que el ingreso se calcula con el precio capado (${Math.round(o.precio).toLocaleString("es-ES")}${o.calidadEsperada ? " esperado" : ""}: como mucho 1,2× la media local${o.calidadEsperada ? " por calidad" : ""} y, si la orden es absurda frente al resto de ciudades, también como mucho 1,2× la mediana de las demás) para que el beneficio no se infle con una orden que puede desaparecer.`;
+    `Mercado fino en ${nombreVia(o)}: precio capado a ${Math.round(o.precio).toLocaleString("es-ES")} (1,2× la media de 7 días).`;
   if (elegida.ciudad !== resultado.venta.ciudad) {
     // Al capar la vía ganadora (o restaurar otra), otra pasa a ser la
     // mejor: se cambia, manteniendo la ciudad solo si tras capar
@@ -1398,12 +1398,12 @@ export function ajustarVentaAHistorico(
     const perdedora = capadas.find((c) => c.opcion.ciudad === resultado.venta.ciudad);
     if (perdedora?.capada) avisos.push(avisoCapada(perdedora.opcion));
     avisos.push(
-      `Tras contrastar los precios con el historial, la mejor venta es en ${nombreVia(elegida)}.`,
+      `Mejor venta tras capar: ${nombreVia(elegida)}.`,
     );
     if (elegidaCapada) avisos.push(avisoCapada(elegida));
     if (elegida.esBlackMarket) {
       avisos.push(
-        "La mejor venta es en el Black Market: hay que transportar el objeto a Caerleon cruzando zonas rojas (riesgo full loot) para venderlo al instante.",
+        "Black Market: transporte a Caerleon por zonas rojas (full loot).",
       );
     }
   } else if (elegidaCapada) {

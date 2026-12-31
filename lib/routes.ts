@@ -459,22 +459,21 @@ function construirRuta(
         `roja${conteoPorColor.roja === 1 ? "" : "s"}/negra${conteoPorColor.negra === 1 ? "" : "s"} ` +
         `(${conteoPorColor.roja} roja${conteoPorColor.roja === 1 ? "" : "s"}, ` +
         `${conteoPorColor.negra} negra${conteoPorColor.negra === 1 ? "" : "s"}): ` +
-        "si te matan ahí pierdes todo el equipo y la carga.",
+        "si te matan, pierdes todo.",
     );
   if (portalesCaminos > 0)
     avisos.push(
-      "Los Caminos de Avalon también son full loot: dentro del portal puedes perder " +
-        "todo el equipo y la carga, igual que en zona negra.",
+      "Caminos de Avalon: full loot.",
     );
   if (conteoPorColor.amarilla > 0 && peligrosas === 0 && portalesCaminos === 0)
     avisos.push(
-      "Zonas amarillas: te pueden tumbar y robarte parte de la carga, pero no pierdes el equipo.",
+      "Amarillas: te pueden tumbar, sin perder el equipo.",
     );
   const portalesReino = pasos.filter((p) => p.llegadaPor?.tipo === "portal-reino");
   for (const paso of portalesReino)
     avisos.push(
       `La ruta usa el portal de reino (${paso.llegadaPor!.desde} → ${paso.zona.nombre}): ` +
-        "sales a Outlands, zona negra full loot en cuanto dejas la ciudad portal.",
+        "Outlands: zona negra full loot.",
     );
   const pasajes = pasos.filter((p) => p.zona.tipo === "pasaje");
   if (pasajes.length > 0)
@@ -493,12 +492,12 @@ function construirRuta(
     if (caducaMs <= llegadaAlPortalMs)
       avisos.push(
         `Ojo: el portal ${nombrePortal} caduca en ${formatearDuracion((caducaMs - ahoraMs) / 60000)} ` +
-          "y, según la estimación, puede haber caducado antes de que llegues a él.",
+          "puede caducar antes de llegar.",
       );
     else if (caducaMs <= finViajeMs)
       avisos.push(
         `El portal ${nombrePortal} caduca en ${formatearDuracion((caducaMs - ahoraMs) / 60000)}, ` +
-          "durante el viaje estimado: lo cruzarías a tiempo según la estimación, pero no cuentes con él para volver.",
+          "durante el viaje: no cuentes con él para volver.",
       );
   }
 

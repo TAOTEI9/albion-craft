@@ -98,27 +98,21 @@ function AvisoLiquidez({ r }: { r: Resultado }) {
   if (r.venta.precioSinValidar || total === 0) {
     return (
       <div className="aviso aviso-grave">
-        ⛔ <strong>Sin ventas registradas en 7 días en ningún mercado:</strong> nadie lo está
-        comprando, así que el beneficio es solo teórico y el precio de venta no está validado.
-        No recomendado craftearlo para vender.
+        ⛔ <strong>Sin ventas en 7 días:</strong> beneficio teórico. No recomendado.
       </div>
     );
   }
   if (total !== null && total < 5) {
     return (
       <div className="aviso aviso-grave">
-        ⚠️ <strong>Casi no se compra:</strong> solo {total.toLocaleString("es-ES", { maximumFractionDigits: 1 })} ventas/día entre todos los
-        mercados (media 7 días). El beneficio por unidad engaña: colocar una tanda grande
-        tardaría semanas y el precio puede caer. Beneficio teórico a esa escala.
+        ⚠️ <strong>Casi no se compra:</strong> {total.toLocaleString("es-ES", { maximumFractionDigits: 1 })}/día en total. Beneficio teórico.
       </div>
     );
   }
   if (r.volumenDiario === 0) {
     return (
       <div className="aviso">
-        ⚠️ Sin ventas registradas en 7 días en {etiquetaVenta(r.venta)}, la ciudad de venta
-        elegida por precio{total !== null && <> (sí se vende en otros mercados: {fmt(total)}/día en total)</>}:
-        ahí puede no colocarse; mira el reparto de venta del plan.
+        ⚠️ Sin ventas en {etiquetaVenta(r.venta)}{total !== null && <> · {fmt(total)}/día en otros mercados</>}. Revisa el reparto.
       </div>
     );
   }
@@ -418,7 +412,7 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
     <div className="plan">
       <div className="row">
         <strong>Plan de crafteo</strong>
-        <span className="muted">solo esta visita, no se guarda</span>
+        <span className="muted pequeno">no se guarda</span>
       </div>
       <AvisoLiquidez r={r} />
       <div className="plan-modos" role="group" aria-label="Modo del plan">
@@ -432,27 +426,23 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
             onChange={(e) => setCantidad(Math.max(0, Math.floor(Number(e.target.value)) || 0))} />
         </>
       ) : (
-        <p className="muted">
-          Máximo viable: <strong>{fmt(unidadesAuto)} ud</strong>
-          {limitante && <> (limita: {limitante.factor})</>} con capital {fmt(perfil.capital)}
-          {perfil.usarFoco && <>, foco {fmt(perfil.focoDisponible)}</>}
-          {r.volumenDiario !== null && <> y volumen {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}</>}.
-        </p>
+        <p className="muted">Máximo: <strong>{fmt(unidadesAuto)} ud</strong>{limitante && <> · limita {limitante.factor}</>}</p>
       )}
       {plan.unidades === 0 ? (
-        <p className="muted">Con esos límites no sale ni una unidad. Sube el capital/foco en «Mi perfil» o usa el modo Cantidad.</p>
+        <p className="muted">No sale ni una unidad: sube capital/foco o usa Cantidad.</p>
       ) : (
         <>
           <p className="muted">
-            {plan.porCrafteo > 1 && <>{fmt(plan.crafteos)} crafteos de {plan.porCrafteo} = </>}
-            <strong>{fmt(plan.unidades)} ud</strong> en {r.ciudadCrafteo} (retorno {(r.retorno * 100).toFixed(1)}%
-            {r.bonus.diario > 0 && <>, incluye bono diario +{r.bonus.diario}%</>}) ·
-            vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>} ({edadTxt(r.venta.edadHoras)}),
-            neto {fmt(r.venta.ingresoNeto)}/ud tras impuesto {(r.venta.impuesto ?? 0) * 100}%
-            {r.venta.setup ? ` + orden ${((r.venta.setup ?? 0) * 100).toFixed(1)}%` : ""}.
+            <strong>{fmt(plan.unidades)} ud</strong>{plan.porCrafteo > 1 && <> ({fmt(plan.crafteos)}×{plan.porCrafteo})</>} · craftear en <strong>{r.ciudadCrafteo}</strong> (retorno {(r.retorno * 100).toFixed(1)}%) · vender en <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)})
           </p>
+          <div className="cifras">
+            <span><small>Beneficio</small><strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{beneficioReparto >= 0 ? "+" : ""}{fmt(beneficioReparto)}</strong></span>
+            <span><small>Inversión</small><strong>{fmt(plan.inversion)}</strong></span>
+            {perfil.usarFoco && <span><small>Foco</small><strong>{fmt(plan.focoTotal)}</strong></span>}
+            <span><small>Ingresos</small><strong>{fmt(ingresosReparto)}</strong></span>
+            <span><small>ROI</small><strong>{(plan.inversion > 0 ? (beneficioReparto / plan.inversion) * 100 : 0).toFixed(0)}%</strong></span>
+          </div>
           <h3>Reparto de venta</h3>
-          <p className="muted">Pon cuántas quieres vender en cada mercado y el cálculo usa ese reparto. Precio de orden en ciudades y venta instantánea en Black Market, ya capado contra la media local si es mercado fino. Los mercados con precio viejo también se pueden usar aquí, con aviso y su antigüedad; solo se bloquea un mercado si nunca se registró precio. Por defecto, todo en la mejor opción ({etiquetaVenta(r.venta)}).</p>
           <div className="plan-modos">
             <button className="secundario" onClick={() => setRepartoManual(null)}>Todo en la mejor opción</button>
             <button className="secundario" onClick={repartirSegunVolumen}>Repartir según volumen</button>
@@ -467,17 +457,13 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
                 {f.ciudad === r.venta.ciudad && <> · mejor precio</>}<br />
                 {f.opcion ? (
                   <span className="muted">
-                    {fmt(f.opcion.precio)}{f.opcion.conCalidadEsperada ? " esperado" : ""} ({edadTxt(f.opcion.edadHoras)})
-                    {f.opcion.precioViejo && <> · ⚠️ precio viejo, confírmalo en el juego</>}
-                    {f.opcion.precioMercadoFino
-                      ? <> · ⚠️ mercado fino, precio capado{f.opcion.precioOriginal ? <> (orden a {fmt(f.opcion.precioOriginal)})</> : null}</>
-                      : f.opcion.precioAjustado && <> · precio capado por estabilidad</>}
-                    {" "}· neto {fmt(f.opcion.ingresoNeto)}/ud tras impuesto {((f.opcion.impuesto ?? 0) * 100).toFixed(0)}%{f.opcion.setup ? ` + orden ${(f.opcion.setup * 100).toFixed(1)}%` : ""}
-                    {" "}· vende {f.volumen !== null ? fmt(f.volumen) : "?"}/día
-                    {f.cantidad > 0 && <> · ingresos {fmt(f.ingresos)}{f.dias !== null ? <> · ~{f.dias.toFixed(1)} días</> : <> · sin volumen registrado</>}</>}
-                    {f.volumen !== null && f.cantidad > f.volumen && f.cantidad > 0 && <> · ⚠️ supera el volumen de un día</>}
+                    {fmt(f.opcion.precio)} ({edadTxt(f.opcion.edadHoras)}) · neto {fmt(f.opcion.ingresoNeto)}/ud · {f.volumen !== null ? fmt(f.volumen) : "?"}/día
+                    {f.opcion.precioViejo && <> · ⚠️ precio viejo</>}
+                    {(f.opcion.precioMercadoFino || f.opcion.precioAjustado) && <> · ⚠️ mercado fino, capado</>}
+                    {f.cantidad > 0 && <> · {fmt(f.ingresos)}{f.dias !== null ? <> · ~{f.dias.toFixed(1)} días</> : <> · sin volumen</>}</>}
+                    {f.volumen !== null && f.cantidad > f.volumen && f.cantidad > 0 && <> · ⚠️ &gt; volumen/día</>}
                   </span>
-                ) : <span className="muted">sin precio registrado en este mercado</span>}
+                ) : <span className="muted">sin precio</span>}
               </span>
               <input className="reparto-cantidad" type="number" min={0} inputMode="numeric"
                 aria-label={`Unidades a vender en ${f.ciudad}`}
@@ -485,48 +471,34 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
                 onChange={(e) => ponerCantidadReparto(f.ciudad, Number(e.target.value))} />
             </div>
           ))}
-          <p className="muted">
-            Repartidas <strong>{fmt(sumaReparto)}</strong> de {fmt(plan.unidades)} ud ·
-            ingresos netos del reparto <strong>{fmt(ingresosReparto)}</strong> ·
-            beneficio <strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{beneficioReparto >= 0 ? "+" : ""}{fmt(beneficioReparto)}</strong>
-            {" "}({fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud crafteada)
-            {repartoManual && <> · frente a todo en {etiquetaVenta(r.venta)}: {beneficioReparto - plan.beneficio >= 0 ? "+" : ""}{fmt(beneficioReparto - plan.beneficio)}</>}
-            {diasReparto !== null && <> · mercado más lento ~{diasReparto.toFixed(1)} días</>}.
-          </p>
+          <p className="muted">Repartidas <strong>{fmt(sumaReparto)}/{fmt(plan.unidades)}</strong> · ingresos <strong>{fmt(ingresosReparto)}</strong>{diasReparto !== null && <> · ~{diasReparto.toFixed(1)} días</>}{repartoManual && <> · vs mejor opción {beneficioReparto - plan.beneficio >= 0 ? "+" : ""}{fmt(beneficioReparto - plan.beneficio)}</>}</p>
           {filasReparto.some((f) => f.cantidad > 0 && f.opcion?.precioViejo) && (
-            <div className="aviso">⚠️ Parte del reparto usa precio viejo en {filasReparto.filter((f) => f.cantidad > 0 && f.opcion?.precioViejo).map((f) => `${etiquetaVenta({ ciudad: f.ciudad })} (${edadTxt(f.opcion?.edadHoras ?? null)})`).join(", ")}: supera la antigüedad máxima de tu perfil y la orden puede ya no estar. Confírmalo en el juego; el beneficio de esa parte puede cambiar.</div>
+            <div className="aviso">⚠️ Precio viejo en {filasReparto.filter((f) => f.cantidad > 0 && f.opcion?.precioViejo).map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}: confírmalo en el juego.</div>
           )}
           {sumaReparto !== plan.unidades && (
-            <div className="aviso">⚠️ El reparto suma {fmt(sumaReparto)} ud y el plan craftea {fmt(plan.unidades)}: {sumaReparto < plan.unidades
-              ? <>quedan {fmt(plan.unidades - sumaReparto)} ud sin vender en el cálculo (su coste sí cuenta).</>
-              : <>sobran {fmt(sumaReparto - plan.unidades)} ud que no crafteas.</>} Ajusta las cantidades o pulsa «Ajustar al total».</div>
+            <div className="aviso">⚠️ Reparto {fmt(sumaReparto)} ≠ plan {fmt(plan.unidades)} ud. Pulsa «Ajustar al total».</div>
           )}
           <h3>Viajes de compra</h3>
           {desvios.length === 0 ? (
-            <p className="muted">Todo se compra en {ciudadBase}, la ciudad base: sin viajes.</p>
+            <p className="muted">Todo en {ciudadBase}: sin viajes.</p>
           ) : (
             <>
-              <p className="muted">
-                Ciudad base: <strong>{ciudadBase}</strong>{ciudadBase !== r.ciudadCrafteo && <> (crafteas en {r.ciudadCrafteo}; es la ciudad única más barata para comprar todo)</>}.
-                Comprando fuera ahorras{ahorroTotalDesvios !== null ? <> <strong>{fmt(ahorroTotalDesvios)}</strong> frente a comprarlo todo en {ciudadBase}</> : <> una cantidad no calculable (falta precio en {ciudadBase} de algún material)</>}
-                {minutosTotalViajes !== null && <>, con ~<strong>{fmt(minutosTotalViajes)} min</strong> de viaje en total (ida y vuelta a cada ciudad, montura normal, ruta segura; encadenando ciudades puede ser menos)</>}.
-                {" "}Marcamos «no compensa» si el ahorro es menor del {(AHORRO_MIN_PCT * 100).toFixed(0)}% o rinde menos de {fmt(PLATA_POR_MINUTO_MIN)} plata/min de viaje.
-              </p>
+              <p className="muted">Base <strong>{ciudadBase}</strong>{ahorroTotalDesvios !== null && <> · comprar fuera ahorra <strong>{fmt(ahorroTotalDesvios)}</strong></>}{minutosTotalViajes !== null && <> · ~{fmt(minutosTotalViajes)} min de viaje</>}</p>
               {desvios.map((d) => (
                 <div className="reparto-fila" key={d.ciudad}>
                   <span className="reparto-info">
                     <strong>{d.ciudad}</strong> · {d.lineas.map((l) => l.nombre).join(", ")}: {fmt(d.costeFuera)}
                     {d.costeBase !== null
-                      ? <> frente a {fmt(d.costeBase)} en {ciudadBase} · ahorras <strong>{fmt(d.ahorro ?? 0)}</strong>{d.costeBase > 0 && <> ({(((d.ahorro ?? 0) / d.costeBase) * 100).toFixed(1)}%)</>}</>
-                      : <> · sin precio en {ciudadBase} para comparar</>}
+                      ? <> · ahorras <strong>{fmt(d.ahorro ?? 0)}</strong>{d.costeBase > 0 && <> ({(((d.ahorro ?? 0) / d.costeBase) * 100).toFixed(1)}%)</>}</>
+                      : <> · sin precio en {ciudadBase}</>}
                     <br />
                     <span className="muted">
                       {d.viaje === undefined
-                        ? "calculando tiempo de viaje…"
+                        ? "calculando viaje…"
                         : d.viaje === null
-                          ? "sin ruta fija a montura desde la base (p. ej. Brecilien: travel planner)"
-                          : `~${fmt(d.minutosIdaVuelta ?? 0)} min ida y vuelta (${d.viaje.zonas} zonas${d.viaje.rojas > 0 ? `, ${d.viaje.rojas} rojas/negras` : ""})${d.plataPorMinuto !== null ? ` · ${fmt(d.plataPorMinuto)} plata/min` : ""}`}
-                      {d.noCompensa && <> · ⚠️ <strong>no compensa el viaje: cómpralo en {ciudadBase} por +{fmt(d.ahorro ?? 0)}</strong></>}
+                          ? "sin ruta a montura"
+                          : `~${fmt(d.minutosIdaVuelta ?? 0)} min ida/vuelta${d.viaje.rojas > 0 ? ` · ${d.viaje.rojas} zonas rojas` : ""}${d.plataPorMinuto !== null ? ` · ${fmt(d.plataPorMinuto)}/min` : ""}`}
+                      {d.noCompensa && <> · ⚠️ <strong>no compensa: en {ciudadBase} +{fmt(d.ahorro ?? 0)}</strong></>}
                     </span>
                   </span>
                 </div>
@@ -541,11 +513,11 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
                     </button>
                   )
                 ) : (
-                  <span className="muted">No se puede comprar todo en {ciudadBase}: sin precio registrado ahí de {sinPrecioEnBase.map((m) => nombreMaterial(m.id, m.nombreEs)).join(", ")}.</span>
+                  <span className="muted">Sin precio en {ciudadBase}: {sinPrecioEnBase.map((m) => nombreMaterial(m.id, m.nombreEs)).join(", ")}.</span>
                 )}
               </div>
               {compraEnBase && planBase && (
-                <div className="aviso">Compra simplificada activa: la lista, la inversión ({fmt(plan.inversion)}) y el beneficio ya usan precios de {ciudadBase} para todo. Pagas {fmt(planBase.costeCompra - planOptimo.costeCompra)} más que en la compra óptima y te ahorras los viajes.</div>
+                <div className="aviso">Todo en {ciudadBase}: +{fmt(planBase.costeCompra - planOptimo.costeCompra)}, sin viajes.</div>
               )}
             </>
           )}
@@ -571,25 +543,16 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
               ))}
             </div>
           ))}
-          <p className="muted">Las cantidades «A COMPRAR» ya descuentan el retorno esperado de tu perfil en {r.ciudadCrafteo} ({(r.retorno * 100).toFixed(1)}%{r.esEspecialidad ? ", especialidad" : ""}{perfil.usarFoco ? ", con foco" : ", sin foco"}{r.bonus.diario > 0 ? `, bono diario +${r.bonus.diario}%` : ""}): compras para {fmt(plan.unidades)} ud reutilizando lo devuelto, no para craftear de más. El retorno es probabilístico, así que puede sobrar o faltar alguna unidad; los artefactos no retornan nunca.</p>
-          <div className="plan-resumen">
-            <span>Compra <strong>{fmt(plan.costeCompra)}</strong></span>
-            <span>Tarifa estación <strong>{fmt(plan.tarifaTotal)}</strong></span>
-            {plan.recetaTotal > 0 && <span>Plata receta <strong>{fmt(plan.recetaTotal)}</strong></span>}
-            <span>Inversión <strong>{fmt(plan.inversion)}</strong></span>
-            {perfil.usarFoco && <span>Foco <strong>{fmt(plan.focoTotal)}</strong></span>}
-            <span>Ingresos (reparto) <strong>{fmt(ingresosReparto)}</strong></span>
-            <span>Beneficio <strong className={beneficioReparto >= 0 ? "pos" : "neg"}>{beneficioReparto >= 0 ? "+" : ""}{fmt(beneficioReparto)}</strong> ({fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud crafteada)</span>
-            <span>ROI <strong>{(plan.inversion > 0 ? (beneficioReparto / plan.inversion) * 100 : 0).toFixed(0)}%</strong></span>
-          </div>
+          <p className="muted pequeno">«A COMPRAR» ya descuenta el retorno ({(r.retorno * 100).toFixed(1)}%). Puede sobrar/faltar alguna unidad.</p>
+          <p className="muted pequeno">Compra {fmt(plan.costeCompra)} + tarifa {fmt(plan.tarifaTotal)}{plan.recetaTotal > 0 && <> + receta {fmt(plan.recetaTotal)}</>} = inversión {fmt(plan.inversion)} · beneficio {fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud</p>
           {lineasPrecioViejo.length > 0 && (
-            <div className="aviso">⚠️ Precio viejo en {lineasPrecioViejo.map((l) => `${l.nombre} en ${l.ciudad} (${edadTxt(l.edadHoras)})`).join(", ")}: la orden puede haberse vendido ya y el precio real ser otro. Confírmalo en el juego antes de comprar; la inversión y el beneficio pueden cambiar.</div>
+            <div className="aviso">⚠️ Precio viejo: {lineasPrecioViejo.map((l) => `${l.nombre} (${l.ciudad})`).join(", ")}. Confírmalo en el juego.</div>
           )}
           {diasReparto !== null && diasReparto > 1 && (
-            <div className="aviso">⚠️ Con este reparto, el mercado más lento tardaría ~{diasReparto.toFixed(1)} días en absorber su parte (volumen medio 7 días). Reparte más hacia mercados con más volumen si quieres vender antes.</div>
+            <div className="aviso">⚠️ Venta lenta: ~{diasReparto.toFixed(1)} días el mercado más lento.</div>
           )}
           {sinVolumenReparto.length > 0 && (
-            <div className="aviso">⚠️ Sin ventas registradas en 7 días en {sinVolumenReparto.map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}: no hay estimación de días de venta ahí y puede que no se coloque.</div>
+            <div className="aviso">⚠️ Sin ventas en {sinVolumenReparto.map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}: puede no colocarse.</div>
           )}
           {modo === "cantidad" && plan.inversion > perfil.capital && (
             <div className="aviso">⚠️ La inversión ({fmt(plan.inversion)}) supera tu capital del perfil ({fmt(perfil.capital)}).</div>
@@ -597,8 +560,8 @@ function PlanCrafteo({ r, perfil }: { r: Resultado; perfil: Perfil }) {
           {modo === "cantidad" && perfil.usarFoco && plan.focoTotal > perfil.focoDisponible && (
             <div className="aviso">⚠️ Necesitas {fmt(plan.focoTotal)} de foco y en el perfil tienes {fmt(perfil.focoDisponible)}.</div>
           )}
-          {cantidadReparto("Black Market") > 0 && <div className="aviso">⚠️ Parte de la venta es en Black Market (instantánea): hay que transportar a Caerleon cruzando zonas rojas, riesgo full loot no descontado.</div>}
-          {beneficioReparto < 0 && <div className="aviso">⚠️ Con estos precios y este reparto el plan pierde plata.</div>}
+          {cantidadReparto("Black Market") > 0 && <div className="aviso">⚠️ Black Market: transporte a Caerleon por zonas rojas (full loot).</div>}
+          {beneficioReparto < 0 && <div className="aviso">⚠️ Este plan pierde plata.</div>}
           <div className="row">
             <button className="secundario" onClick={copiar}>Copiar lista</button>
             {copiado && <span className="muted">{copiado}</span>}
@@ -615,50 +578,52 @@ function DetalleResultado({ r, perfil }: { r: Resultado; perfil: Perfil }) {
   return (
     <div className="muted">
       <AvisoLiquidez r={r} />
-      Craftear en {r.ciudadCrafteo}{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}% (bono {r.bonus.total}: base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})<br />
-      Coste/ud {fmt(r.costeUnidad)}{r.costeMateriales !== undefined && <> (materiales {fmt(r.costeMateriales)} + tarifa estación {fmt(r.tarifaEstacion)})</>} · ROI {(r.roi * 100).toFixed(0)}%<br />
-      Vender en {etiquetaVenta(r.venta)} a {fmt(r.venta.precio)}{r.venta.calidadEsperada && <> esperado según calidad</>}{r.venta.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (capado contra la media local de 7 días y el resto de ciudades{r.venta.precioOriginal ? <>, orden a {fmt(r.venta.precioOriginal)}</> : null})</> : r.venta.precioAjustado && <> · precio capado por estabilidad{r.venta.precioOriginal ? <> (orden a {fmt(r.venta.precioOriginal)})</> : null}</>} ({edadTxt(r.venta.edadHoras)}), neto {fmt(r.venta.ingresoNeto)}
-      {r.venta.impuesto !== undefined && <> tras impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
-      {r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día entre todos los mercados</>} · media 7 días, todas las calidades</>}<br />
-      {r.venta.calidadEsperada && (
-        <>Calidad esperada al craftear (estimación, {fmt(r.venta.calidadEsperada.puntos)} puntos de calidad): precio esperado {fmt(r.venta.precio)} frente a {fmt(r.venta.calidadEsperada.precioNormal)} en Normal.{" "}
-          {r.venta.calidadEsperada.calidades.map((c) => (
-            <span className="material" key={c.calidad}>
-              {c.nombre} {(c.probabilidad * 100).toFixed(c.probabilidad < 0.01 ? 2 : 1)}% a {fmt(c.precio)}
-              {c.precioOriginal !== null ? <> ({edadTxt(c.edadHoras)})</> : <> (sin precio fresco: valorado como la calidad inferior)</>}
-              {c.precioMercadoFino ? <> · ⚠️ precio muy por encima de la media, mercado fino (precio capado)</> : c.precioAjustado && <> · precio capado por estabilidad</>}
-            </span>
-          ))}
-          <br /></>
-      )}
-      {r.venta.alternativa && (
-        <>Comparativa de venta: <strong>{etiquetaVenta(r.venta)}</strong> neto {fmt(r.venta.ingresoNeto)}/ud
-        {" "}frente a {etiquetaVenta(r.venta.alternativa)} a {fmt(r.venta.alternativa.precio)} ({edadTxt(r.venta.alternativa.edadHoras)}),
-        neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.setup ? " tras impuesto y orden" : " tras solo impuesto"}{r.venta.alternativa.precioMercadoFino && <> · ⚠️ precio muy por encima de la media, mercado fino (precio capado)</>}.
-        Gana {etiquetaVenta(r.venta)}.<br /></>
-      )}
-      {r.venta.esBlackMarket && <span className="aviso">⚠️ Vender en Black Market exige transportar a Caerleon cruzando zonas rojas (riesgo full loot); ese riesgo no está descontado del beneficio.<br /></span>}
-      Potencial {fmt(r.potencialDiario)} plata/día con {fmt(r.unidadesPotenciales)} ud/día (limita: {r.factorLimitante})<br />
-      {r.volumenPorMercado && (
-        <>
-          Ventas/día por mercado (media 7 días):{" "}
-          {[...r.volumenPorMercado].sort((a, b) => b.volumenDiario - a.volumenDiario).map((m) => (
-            <span className="material" key={m.ciudad}>
-              {m.ciudad === r.venta.ciudad ? <strong>{m.ciudad} {fmt(m.volumenDiario)}</strong> : <>{m.ciudad} {fmt(m.volumenDiario)}</>}
-            </span>
-          ))}
-          {r.volumenTotalMercados != null && <><br />Total entre todos los mercados: <strong>{fmt(r.volumenTotalMercados)}/día</strong> (el potencial se calcula con {etiquetaVenta(r.venta)})</>}
-          <br />
-        </>
-      )}
-      {perfil.usarFoco && <>Foco/ud <strong>{fmt(r.focoReal)}</strong>{r.focoBaseUnidad !== undefined && r.focoBaseUnidad > r.focoReal + 0.5 && <> (base {fmt(r.focoBaseUnidad)}, tu maestría/especialización lo baja)</>}{r.plataPorFoco !== null && <> · <strong>{r.plataPorFoco.toFixed(1)} plata por foco</strong></>}{r.focoReal > 0 && <> · con tu foco ({fmt(perfil.focoDisponible)}) crafteas {fmt(Math.floor(perfil.focoDisponible / r.focoReal))} ud</>}<br />
-      <span>La especialización baja el foco que gastas y, con la calidad esperada activada, sube la probabilidad de calidades mejores y el precio esperado; el retorno no cambia.</span><br /></>}
-      Materiales: {r.materiales.map((m) => (
-        <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {nombreMaterial(m.id, m.nombreEs)} en {m.ciudadCompra}
-          {m.precioUnitario !== undefined && <> a {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}{esPrecioViejo(m.edadHoras) && <> · ⚠️ precio viejo, confírmalo en el juego</>}) · neto {fmt(m.costeNeto)}{m.retornable === false ? " · sin retorno" : ""}</span>
-      ))}
-      {r.avisos.length > 0 && <><br />⚠️ {r.avisos.join(" ")}</>}
-      <br />
+      <div className="cifras">
+        <span><small>Beneficio/ud</small><strong className={r.beneficioUnidad >= 0 ? "pos" : "neg"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)}</strong></span>
+        <span><small>Coste/ud</small><strong>{fmt(r.costeUnidad)}</strong></span>
+        <span><small>Potencial/día</small><strong>{fmt(r.potencialDiario)}</strong></span>
+        {perfil.usarFoco && <span><small>Foco/ud</small><strong>{fmt(r.focoReal)}</strong></span>}
+        {r.volumenDiario !== null && <span><small>Vende/día</small><strong>{fmt(r.volumenDiario)}</strong></span>}
+        <span><small>ROI</small><strong>{(r.roi * 100).toFixed(0)}%</strong></span>
+      </div>
+      <p className="muted">
+        Craftear en <strong>{r.ciudadCrafteo}</strong>{r.esEspecialidad ? " (especialidad)" : ""} · retorno {(r.retorno * 100).toFixed(1)}%<br />
+        Vender en <strong>{etiquetaVenta(r.venta)}</strong> a {fmt(r.venta.precio)} ({edadTxt(r.venta.edadHoras)}) · neto {fmt(r.venta.ingresoNeto)}/ud
+        {(r.venta.precioMercadoFino || r.venta.avisoMercadoFino) && <> · ⚠️ mercado fino, capado</>}
+        {r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día ahí{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día total</>}</>}
+        <br />Potencial: {fmt(r.unidadesPotenciales)} ud/día (limita: {r.factorLimitante})
+        {perfil.usarFoco && r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}
+      </p>
+      {r.venta.esBlackMarket && <div className="aviso">⚠️ Black Market: transporte a Caerleon por zonas rojas (full loot).</div>}
+      <p className="muted">Materiales: {r.materiales.map((m) => (
+        <span className="material" key={m.id}><IconoObjeto id={m.id} nombre={m.nombreEs || m.id} tam={22} /> {m.cantidadPorUnidad}× {nombreMaterial(m.id, m.nombreEs)} · {m.ciudadCompra}{m.precioUnitario !== undefined && <> {fmt(m.precioUnitario)}</>} ({edadTxt(m.edadHoras)}{esPrecioViejo(m.edadHoras) && <> ⚠️ viejo</>})</span>
+      ))}</p>
+      {r.avisos.length > 0 && <div className="aviso">⚠️ {r.avisos.join(" ")}</div>}
+      <details className="secundario">
+        <summary>Más detalle</summary>
+        <p className="muted pequeno">
+          Bono {r.bonus.total} (base {r.bonus.base} + especialidad {r.bonus.especialidad} + foco {r.bonus.foco} + diario {r.bonus.diario})
+          {r.costeMateriales !== undefined && <> · materiales {fmt(r.costeMateriales)}/ud + tarifa {fmt(r.tarifaEstacion)}/ud</>}
+          {r.venta.impuesto !== undefined && <> · impuesto {(r.venta.impuesto * 100).toFixed(0)}%{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""}</>}
+          {r.venta.precioOriginal ? <> · orden a {fmt(r.venta.precioOriginal)}</> : null}
+          {perfil.usarFoco && r.focoBaseUnidad !== undefined && r.focoBaseUnidad > r.focoReal + 0.5 && <> · foco base {fmt(r.focoBaseUnidad)}/ud</>}
+        </p>
+        {r.venta.calidadEsperada && (
+          <p className="muted pequeno">Calidad esperada (estimación): {fmt(r.venta.calidadEsperada.puntos)} puntos · precio esperado {fmt(r.venta.precio)} vs Normal {fmt(r.venta.calidadEsperada.precioNormal)}.{" "}
+            {r.venta.calidadEsperada.calidades.map((c) => (
+              <span className="material" key={c.calidad}>{c.nombre} {(c.probabilidad * 100).toFixed(c.probabilidad < 0.01 ? 2 : 1)}% a {fmt(c.precio)}{c.precioOriginal === null && <> (estimado)</>}{(c.precioMercadoFino || c.precioAjustado) && <> ⚠️ capado</>}</span>
+            ))}</p>
+        )}
+        {r.venta.alternativa && (
+          <p className="muted pequeno">Alternativa: {etiquetaVenta(r.venta.alternativa)} a {fmt(r.venta.alternativa.precio)} ({edadTxt(r.venta.alternativa.edadHoras)}), neto {fmt(r.venta.alternativa.ingresoNeto)}/ud{r.venta.alternativa.precioMercadoFino && <> · ⚠️ mercado fino, capado</>}.</p>
+        )}
+        {r.volumenPorMercado && (
+          <p className="muted pequeno">Ventas/día por mercado:{" "}
+            {[...r.volumenPorMercado].sort((a, b) => b.volumenDiario - a.volumenDiario).map((m) => (
+              <span className="material" key={m.ciudad}>{m.ciudad === r.venta.ciudad ? <strong>{m.ciudad} {fmt(m.volumenDiario)}</strong> : <>{m.ciudad} {fmt(m.volumenDiario)}</>}</span>
+            ))}</p>
+        )}
+      </details>
       <button className="secundario" onClick={() => setPlanAbierto(!planAbierto)}>
         {planAbierto ? "Cerrar plan" : "Plan de crafteo y lista de compra"}
       </button>
@@ -732,7 +697,7 @@ export default function Home() {
       setUltima(leidos);
       limiteRef.current = Date.now() + intervaloMs.current;
       const bonos = (d.bonoDiario?.bonos ?? []).map((b: { nombreOriginal?: string; categoria: string; valor: number }) => `+${b.valor}% ${b.nombreOriginal ?? b.categoria}`).join(" · ");
-      setInfo(`Precios AODP (${p.servidor}) leídos ${new Date(d.generadoEn).toLocaleTimeString("es-ES")}, refresco cada 15 min. ${d.estadisticas.candidatos} candidatos.${bonos ? ` Bono diario hoy: ${bonos}.` : ""}${d.avisos?.length ? " " + d.avisos.join(" ") : ""}`);
+      setInfo(`${bonos ? `Bono hoy: ${bonos}. ` : ""}${d.avisos?.length ? d.avisos.join(" ") : ""}`);
     } catch (e) {
       setInfo(`Error: ${(e as Error).message}`);
       limiteRef.current = Date.now() + 60 * 1000; // reintento en 1 min
@@ -802,7 +767,7 @@ export default function Home() {
       <header className="hero">
         <div className="hero-marca"><span className="hero-logo" aria-hidden>◆</span> Albion Craft</div>
         <h1>Qué craftear, con números</h1>
-        <p>Beneficio neto y volumen de ventas de cada objeto, con materiales, retorno, bonos de ciudad y HO, foco e impuestos. Sin cuenta y sin guardar tus datos.</p>
+        <p>Qué craftear para ganar plata: beneficio, volumen y dónde comprar y vender. Sin cuenta.</p>
         <div className="hero-estado" role="status">
           <span className={cargando ? "punto cargando" : "punto"} aria-hidden />
           {ultima
@@ -823,16 +788,16 @@ export default function Home() {
       {tab === "craftear" && (
         <section>
           <h2>Qué craftear</h2>
-          <p className="muted">{info}</p>
-          <p className="muted">Beneficio neto con materiales, retorno, bono de ciudad/HO, foco, tarifa de estación e impuestos, comparando orden de venta en ciudades frente a venta instantánea en el Black Market y quedándose con la mejor. El equipo se valora por la calidad esperada al craftear según tu maestría/especialización (estimación; se puede apagar en «Mi perfil» para calcular solo a calidad Normal). No descuenta transporte entre ciudades ni el riesgo full loot de llevarlo a Caerleon para el Black Market. Cada precio lleva su antigüedad: Albion no tiene API oficial en tiempo real.</p>
+          {info && <p className="muted">{info}</p>}
+          <p className="muted pequeno">Beneficio neto ya con materiales, retorno, foco e impuestos. Precios de jugadores (AODP), no en tiempo real: mira la antigüedad de cada precio.</p>
 
           <div className="card buscador">
-            <label htmlFor="buscador-item">Buscar un objeto concreto (todos los crafteables, T4–T8)</label>
+            <label htmlFor="buscador-item">Buscar un objeto (T4–T8)</label>
             <input id="buscador-item" type="search" value={busqueda} placeholder="Ej.: espada ancha, espada ancha t6.2, broadsword…"
               onChange={(e) => alEscribirBusqueda(e.target.value)} autoComplete="off" />
             {buscando && <p className="muted">Buscando…</p>}
             {!buscando && busqueda.trim().length >= 2 && sugerencias.length === 0 && !itemBuscadoId && (
-              <p className="muted">Sin objetos con ese nombre. Prueba en español o inglés, o añade tier/encantamiento («t6.2»).</p>
+              <p className="muted">Sin resultados. Prueba «t6.2» o en inglés.</p>
             )}
             {sugerencias.length > 0 && (
               <div className="sugerencias">
@@ -861,10 +826,10 @@ export default function Home() {
                           <span className={calculoBuscado.resultado.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>
                             {calculoBuscado.resultado.beneficioUnidad >= 0 ? "+" : ""}{fmt(calculoBuscado.resultado.beneficioUnidad)} plata/ud
                             {calculoBuscado.resultado.venta.precioSinValidar || (calculoBuscado.resultado.volumenTotalMercados ?? 99) < 5
-                              ? " · beneficio teórico: casi no se compra (mira el aviso)"
-                              : calculoBuscado.rentable ? " · rentable" : " · no rentable con estos precios"}
+                              ? " · ⚠️ casi no se compra"
+                              : calculoBuscado.rentable ? " · rentable" : " · no rentable"}
                             {perfil.usarFoco && <> · foco {fmt(calculoBuscado.resultado.focoReal)}/ud{calculoBuscado.resultado.plataPorFoco !== null && <> · {calculoBuscado.resultado.plataPorFoco.toFixed(1)} plata/foco</>}</>}
-                            {(calculoBuscado.resultado.venta.avisoMercadoFino ?? calculoBuscado.resultado.venta.precioMercadoFino) && <> · ⚠️ precio muy por encima de la media, mercado fino</>}
+                            {(calculoBuscado.resultado.venta.avisoMercadoFino ?? calculoBuscado.resultado.venta.precioMercadoFino) && <> · ⚠️ mercado fino</>}
                           </span>
                         ) : <span className="neg beneficio">Sin cálculo posible: {calculoBuscado.motivo}</span>}
                       </span>
@@ -902,7 +867,7 @@ export default function Home() {
           </select>
           <button className="secundario" disabled={cargando} onClick={() => cargarRanking(perfil, orden)}>{cargando ? "Actualizando…" : "Actualizar precios"}</button>
           {cargando && resultados.length === 0 && <div className="card vacio">Leyendo precios de los 8 mercados…</div>}
-          {!cargando && resultados.length === 0 && <div className="card vacio">Sin resultados con estos datos. Revisa «Mi perfil» o pulsa «Actualizar precios».</div>}
+          {!cargando && resultados.length === 0 && <div className="card vacio">Sin resultados. Revisa «Mi perfil».</div>}
           {resultados.map((r, i) => (
             <details className="card objeto" key={r.id}>
               <summary>
@@ -911,7 +876,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <span className="tier">T{r.tier}{r.enchant ? `.${r.enchant}` : ""}</span><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · potencial {fmt(r.potencialDiario)}/día ({r.factorLimitante}){perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud{r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}</>}{r.volumenDiario !== null && <> · vende {fmt(r.volumenDiario)}/día en {etiquetaVenta(r.venta)}{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día en total</>} · media 7 días</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · ⚠️ precio muy por encima de la media, mercado fino</>}{(r.volumenTotalMercados ?? 99) < 5 && <> · ⚠️ casi no se compra ({(r.volumenTotalMercados ?? 0).toLocaleString("es-ES", { maximumFractionDigits: 1 })}/día en total)</>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · ⚠️ sin ventas en la ciudad de venta</>}</span>
+                  <span className="muted"> · {fmt(r.potencialDiario)}/día · vender en {etiquetaVenta(r.venta)}{r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día</>}{perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · ⚠️ mercado fino</>}{(r.volumenTotalMercados ?? 99) < 5 && <> · ⚠️ casi no se compra</>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · ⚠️ sin ventas ahí</>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} />
@@ -960,13 +925,13 @@ function Estudiar({ perfil }: { perfil: Perfil }) {
       const d = await r.json();
       if (!r.ok || !d.ok) throw new Error(d.error ?? r.status);
       setFilas(d.resultados);
-      setEstado(`Rama ${d.categoria}${d.bonoDiario ? ` · bono diario +${d.bonoDiario}% aplicado` : ""}. Ordenado por plata por 1.000 de fama (menos = mejor; negativo = ganas plata). ${(d.avisos ?? []).join(" ")}`);
+      setEstado(`${d.bonoDiario ? `Bono diario +${d.bonoDiario}%. ` : ""}Menos plata/1.000 fama = mejor. ${(d.avisos ?? []).join(" ")}`);
     } catch (e) { setEstado(`Error: ${(e as Error).message}`); }
   };
   return (
     <section>
       <h2>Estudiar una rama</h2>
-      <p className="muted">Compara comprar y estudiar, craftear y estudiar, y craftear y vender, con precios reales y tu lugar de crafteo. Fama de estudio = fama de crafteo × 2,75 × bono diario × 1,59 con foco × 1,5 Premium. La calidad no afecta: compra la más barata.</p>
+      <p className="muted pequeno">La forma más barata de subir la rama. La calidad no importa: compra la más barata.</p>
       <label>Rama</label>
       <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
         {(categorias.length ? categorias : [{ codigo: categoria, nombre: categoria }]).map((c) => <option key={c.codigo} value={c.codigo}>{c.nombre}</option>)}
@@ -979,8 +944,7 @@ function Estudiar({ perfil }: { perfil: Perfil }) {
       {filas.map((f, i) => (
         <div className="card objeto" key={i}>
           <div className="row"><span className="objeto-titulo"><IconoObjeto id={f.id} nombre={f.nombre} tam={40} /><strong>{f.nombre} T{f.tier}{f.enchant ? `.${f.enchant}` : ""}</strong></span><span className={f.plataPorMilFama <= 0 ? "pos" : ""}>{fmt(f.plataPorMilFama)} /1.000 fama</span></div>
-          <div className="muted">{VIA[f.via]} en {f.ciudad} · {fmt(f.famaUnidad)} fama/ud · coste {fmt(f.costeUnidad)}/ud<br />
-          Necesitas {fmt(f.objetosNecesarios)} objetos · coste total {fmt(f.costeTotal)} plata{f.focoTotal > 0 && <> · foco {fmt(f.focoTotal)} ({f.diasFoco.toFixed(1)} días)</>}</div>
+          <div className="muted">{VIA[f.via]} en {f.ciudad} · {fmt(f.objetosNecesarios)} objetos · total <strong>{fmt(f.costeTotal)}</strong>{f.focoTotal > 0 && <> · foco {fmt(f.focoTotal)}</>}<br /><span className="pequeno">{fmt(f.famaUnidad)} fama/ud · {fmt(f.costeUnidad)}/ud</span></div>
         </div>
       ))}
     </section>
@@ -1027,7 +991,7 @@ function Rutas({ perfil }: { perfil: Perfil }) {
   return (
     <section>
       <h2>Rutas mapa a mapa</h2>
-      <p className="muted">Cualquier mapa a cualquier mapa, incluidos portales de reino a Tierras Lejanas. A Caerleon no hay ruta segura: mínimo 3 zonas rojas. Los portales de Caminos son aleatorios y el juego no los publica: registra los que explores y entran en el cálculo con su cuenta atrás.</p>
+      <p className="muted pequeno">⚠️ A Caerleon no hay ruta segura: mínimo 3 zonas rojas.</p>
       <label>Origen</label>
       <input value={origen} onChange={(e) => { setOrigen(e.target.value); buscar(e.target.value, "origen"); }} />
       <label>Destino</label>
@@ -1040,7 +1004,7 @@ function Rutas({ perfil }: { perfil: Perfil }) {
       <select value={modo} onChange={(e) => setModo(e.target.value)}>
         <option value="segura">Más segura</option><option value="rapida">Más rápida</option><option value="amarillo">Solo azul/amarilla</option>
       </select>
-      <label>Velocidad de montura (estimación)</label>
+      <label>Montura</label>
       <select value={velocidad} onChange={(e) => setVelocidad(e.target.value)}>
         <option value="lenta">Lenta</option><option value="normal">Normal</option><option value="rapida">Rápida</option>
       </select>
@@ -1060,7 +1024,7 @@ function Rutas({ perfil }: { perfil: Perfil }) {
       )}
 
       <h2>Portales de Caminos explorados</h2>
-      <p className="muted">Valen solo para esta visita, con cuenta atrás; al caducar salen solos de las rutas y al recargar se pierden.</p>
+      <p className="muted pequeno">Solo esta visita. Al caducar salen de las rutas.</p>
       <label>Desde</label><input value={pDesde} onChange={(e) => setPDesde(e.target.value)} placeholder="Ej.: Bridgewatch" />
       <label>Hasta</label><input value={pHasta} onChange={(e) => setPHasta(e.target.value)} placeholder="Ej.: Darkbough Snag" />
       <label>Minutos que le quedan</label><input type="number" value={pMinutos} onChange={(e) => setPMinutos(Number(e.target.value))} />
@@ -1125,13 +1089,13 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
   }, []);
   const set = (cambios: Partial<Perfil>) => setPerfil({ ...perfil, ...cambios });
   const aplicar = () => {
-    setAviso("Datos aplicados para esta visita. No se guardan: al recargar o volver a entrar, rellénalos de nuevo.");
+    setAviso("Aplicado. No se guarda: al recargar, rellénalo de nuevo.");
     alGuardar(perfil);
   };
   return (
     <section>
       <h2>Mi perfil</h2>
-      <p className="muted">No se guarda en ningún sitio: ni cuenta, ni servidor, ni dispositivo. Pon tu nivel de la rama que vayas a consultar y, si tienes HO, dónde está; al recargar o volver a entrar, se rellena de nuevo.</p>
+      <p className="muted pequeno">No se guarda nada. Rellénalo cada visita.</p>
       <label>Servidor</label>
       <select value={perfil.servidor} onChange={(e) => set({ servidor: e.target.value as Perfil["servidor"] })}>
         <option value="europe">Europe</option><option value="americas">Americas</option><option value="asia">Asia</option>
@@ -1154,9 +1118,8 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
         <option value={168}>Última semana</option>
         <option value={0}>Sin filtro (precios de cualquier edad)</option>
       </select>
-      <p className="muted">Por defecto solo entran precios de menos de 24 h, para que un precio viejo no encabece el top. Si un mercado lleva días sin datos, amplíalo aquí.</p>
       <label><input type="checkbox" checked={perfil.calidadEsperada} onChange={(e) => set({ calidadEsperada: e.target.checked })} /> Valorar el equipo por la calidad esperada al craftear</label>
-      <p className="muted">Al craftear equipo sale Normal, Bueno, Sobresaliente, Excelente u Obra maestra según tu maestría, especialización y foco; cada calidad se vende a su precio. Activado, el beneficio usa el precio esperado (estimación: en un lote pequeño manda la suerte). Desactivado, cálculo conservador como si todo saliera Normal. Comida, pociones y refinados no tienen calidades.</p>
+      <p className="muted pequeno">Activado: precio esperado según calidad (estimación). Desactivado: todo Normal.</p>
       <label>Dónde crafteas</label>
       <select value={perfil.lugarCrafteo} onChange={(e) => set({ lugarCrafteo: e.target.value as Perfil["lugarCrafteo"] })}>
         <option value="ciudad-bono">Ciudad con bono (recomendado)</option>
@@ -1170,7 +1133,7 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
         </select></>)}
       <label><input type="checkbox" checked={perfil.tieneHO} onChange={(e) => set({ tieneHO: e.target.checked })} /> Tengo HO</label>
       {perfil.tieneHO && (<>
-        <label>Mapa del HO (la app deduce bioma y calidad)</label>
+        <label>Mapa del HO</label>
         <input value={perfil.mapaHO} onChange={(e) => set({ mapaHO: e.target.value })} placeholder="Ej.: Darkbough Snag" />
         <label>Nivel de poder del HO (1–9)</label>
         <input type="number" min={1} max={9} value={perfil.poderHO} onChange={(e) => set({ poderHO: Number(e.target.value) })} />
@@ -1179,7 +1142,7 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
       </>)}
 
       <h2>Maestría y especialización</h2>
-      <p className="muted">Elige una rama y pon, en el mismo apartado, tu maestría y el nivel de cada especialización de esa rama (pasteles, sopas, guisos…), sin abrir un bloque por cada una. Bajan el foco que gastas por unidad (maestría +30 de eficiencia por nivel, especialización propia +280, las demás de la rama +30) y suben los puntos de calidad, así que con la calidad esperada activada también sube el precio esperado del equipo. El retorno no cambia. Al aplicar, míralo en «foco/ud», «plata/foco» y el desglose de calidades de cada objeto.</p>
+      <p className="muted pequeno">Bajan el foco/ud y suben la calidad. El retorno no cambia.</p>
       {(() => {
         const grupos = agruparNiveles(perfil.niveles);
         const guardar = (gs: GrupoRama[]) => set({ niveles: aplanarGrupos(gs) });
@@ -1215,8 +1178,8 @@ function PerfilTab({ perfil, setPerfil, setAviso, alGuardar }: {
             <span>Maestría de la rama</span>
             <span className="spec-nivel"><NivelSelect valor={g.maestria} alCambiar={(v) => cambiar({ maestria: v })} /></span>
           </div>
-          <label>Especializaciones de la rama: tu nivel en cada una{conNivel ? ` (${conNivel} con nivel)` : ""}</label>
-          {!g.rama && <p className="muted">Elige primero la rama y aquí saldrán todas sus especializaciones para poner el nivel de cada una.</p>}
+          <label>Tu nivel en cada especialización{conNivel ? ` (${conNivel} con nivel)` : ""}</label>
+          {!g.rama && <p className="muted">Elige la rama.</p>}
           {g.rama && !ramaInfo && <p className="muted">Cargando especializaciones…</p>}
           {filas.map((s) => (
             <div className="spec-fila" key={s.valor}>
