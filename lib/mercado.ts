@@ -24,29 +24,66 @@ export const HOSTS: Record<Perfil["servidor"], string> = {
 // así cada refresco automático lee precios nuevos de AODP en vez de
 // servir la copia anterior justo cuando toca actualizar.
 const CACHE_MS = 10 * 60 * 1000;
+// El historial es de días completos: no cambia dentro del día, así que se
+// cachea 3 h y, si AODP limita peticiones, se sirve la copia vieja de
+// hasta 24 h antes que tratar el fallo como «sin ventas».
+const CACHE_HISTORIAL_MS = 3 * 60 * 60 * 1000;
+const CACHE_VIEJA_MS = 24 * 60 * 60 * 1000;
 const cache = new Map<string, { ts: number; datos: unknown }>();
 
-async function fetchJsonCacheado(url: string): Promise<{ datos: unknown; leidoEn: number }> {
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchJsonCacheado(
+  url: string,
+  opciones: { cacheMs?: number; reintentos?: number } = {},
+): Promise<{ datos: unknown; leidoEn: number; cacheVieja?: boolean }> {
+  const cacheMs = opciones.cacheMs ?? CACHE_MS;
   const guardado = cache.get(url);
-  if (guardado && Date.now() - guardado.ts < CACHE_MS) return { datos: guardado.datos, leidoEn: guardado.ts };
-  const res = await fetch(url, {
-    headers: { "user-agent": "albion-craft ranking (precios AODP)" },
-    next: { revalidate: 600 },
-    signal: AbortSignal.timeout(25_000),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const texto = await res.text();
-  let datos: unknown;
-  try {
-    datos = JSON.parse(texto);
-  } catch {
-    // AODP responde texto plano cuando limita peticiones ("Throttled…").
-    throw new Error(`respuesta no JSON: ${texto.slice(0, 120)}`);
+  if (guardado && Date.now() - guardado.ts < cacheMs) return { datos: guardado.datos, leidoEn: guardado.ts };
+  const reintentos = opciones.reintentos ?? 2;
+  let ultimoError: unknown = null;
+  for (let intento = 0; intento <= reintentos; intento++) {
+    if (intento > 0) await esperar(800 * 2 ** (intento - 1) + Math.random() * 400);
+    try {
+      const res = await fetch(url, {
+        headers: { "user-agent": "albion-craft ranking (precios AODP)" },
+        next: { revalidate: Math.round(cacheMs / 1000) },
+        signal: AbortSignal.timeout(25_000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const texto = await res.text();
+      let datos: unknown;
+      try {
+        datos = JSON.parse(texto);
+      } catch {
+        // AODP responde texto plano cuando limita peticiones ("Throttled…").
+        throw new Error(`respuesta no JSON: ${texto.slice(0, 120)}`);
+      }
+      if (cache.size > 2000) {
+        // Podar las entradas más viejas, no tirar toda la caché (la copia
+        // vieja del historial es el respaldo cuando AODP limita).
+        for (const clave of [...cache.keys()].slice(0, 500)) cache.delete(clave);
+      }
+      const ts = Date.now();
+      cache.set(url, { ts, datos });
+      return { datos, leidoEn: ts };
+    } catch (e) {
+      ultimoError = e;
+      const mensaje = e instanceof Error ? e.message : "";
+      const reintentable =
+        /HTTP (429|5\d\d)/.test(mensaje) ||
+        mensaje.startsWith("respuesta no JSON") ||
+        e instanceof TypeError ||
+        (e instanceof Error && e.name === "TimeoutError");
+      if (!reintentable) break;
+    }
   }
-  if (cache.size > 400) cache.clear();
-  const ts = Date.now();
-  cache.set(url, { ts, datos });
-  return { datos, leidoEn: ts };
+  // Último recurso: la copia cacheada aunque esté vieja. Un historial de
+  // ayer es mucho mejor que marcar el objeto como «sin ventas».
+  if (guardado && Date.now() - guardado.ts < CACHE_VIEJA_MS) {
+    return { datos: guardado.datos, leidoEn: guardado.ts, cacheVieja: true };
+  }
+  throw ultimoError instanceof Error ? ultimoError : new Error("error desconocido");
 }
 
 async function enParalelo<T, R>(items: T[], concurrencia: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -226,6 +263,12 @@ export type HistorialItem = {
     precioMedio: number | null;
     precioMedioPorCalidad: (number | null)[];
   }[] | null;
+  // true si la petición de historial de ESTE objeto falló (AODP limitó
+  // peticiones) y no hay copia cacheada: volumen sin comprobar, NO
+  // «sin ventas». No debe excluir del ranking ni marcar no recomendado.
+  historialFallo?: boolean;
+  // true si el historial servido es la copia cacheada vieja (respaldo).
+  historialCacheVieja?: boolean;
 };
 
 /**
@@ -269,14 +312,22 @@ export async function obtenerHistorial(
       >;
     }
   >();
-  const grupos = lotes(candidatos.map((c) => c.id), 40);
+  // Grupos más grandes y menos concurrencia: menos peticiones a AODP,
+  // que limita por ritmo y devolvía «Throttled» con 4 en paralelo.
+  const grupos = lotes(candidatos.map((c) => c.id), 60);
   let errores = 0;
-  await enParalelo(grupos, 4, async (grupo) => {
+  const idsFallidos = new Set<string>();
+  const idsCacheVieja = new Set<string>();
+  await enParalelo(grupos, 2, async (grupo) => {
     const url =
       `${host}/api/v2/stats/history/${grupo.join(",")}.json` +
       `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1,2,3,4,5&time-scale=24`;
     try {
-      const { datos } = (await fetchJsonCacheado(url)) as { datos: HistorialAodp[]; leidoEn: number };
+      const { datos, cacheVieja } = (await fetchJsonCacheado(url, {
+        cacheMs: CACHE_HISTORIAL_MS,
+        reintentos: 3,
+      })) as { datos: HistorialAodp[]; leidoEn: number; cacheVieja?: boolean };
+      if (cacheVieja) for (const id of grupo) idsCacheVieja.add(id);
       if (!Array.isArray(datos)) throw new Error("formato inesperado");
       for (const serie of datos) {
         if (!acumulado.has(serie.item_id)) {
@@ -326,17 +377,24 @@ export async function obtenerHistorial(
       }
     } catch {
       errores++;
+      for (const id of grupo) idsFallidos.add(id);
     }
   });
   const historial = new Map<string, HistorialItem>();
   for (const candidato of candidatos) {
     const a = acumulado.get(candidato.id);
+    // Fallo solo si la petición de ESTE objeto falló y no hay datos
+    // (ni frescos ni de la copia cacheada vieja). Antes el contador
+    // global de errores contaminaba a objetos de grupos correctos.
+    const fallo = !a && idsFallidos.has(candidato.id);
     historial.set(candidato.id, {
+      historialFallo: fallo,
+      historialCacheVieja: idsCacheVieja.has(candidato.id),
       // Sin serie en la ciudad de venta = no se vende ahí (volumen 0),
       // salvo que el historial haya fallado y no se pueda saber.
       volumenCiudadVenta: a
         ? Math.round((a.porMercado.get(ciudadVenta.get(candidato.id) ?? "") ?? 0) * 10) / 10
-        : errores > 0
+        : fallo
           ? null
           : 0,
       precioMedio: a && a.ventas > 0 ? Math.round(a.importe / a.ventas) : null,
@@ -345,22 +403,22 @@ export async function obtenerHistorial(
           ? Math.round(a.porCalidad[i].importe / a.porCalidad[i].ventas)
           : null,
       ),
-      ventasRegistradas: a ? a.ventas : errores > 0 ? null : 0,
+      ventasRegistradas: a ? a.ventas : fallo ? null : 0,
       // Sin serie en un mercado = 0 ventas registradas ahí (Black Market
       // incluido solo si AODP devuelve serie; si no, sale a 0).
       volumenPorMercado:
-        a || errores === 0
+        a || !fallo
           ? CIUDADES_MERCADO.map((ciudad) => ({
               ciudad,
               volumenDiario: Math.round((a?.porMercado.get(ciudad) ?? 0) * 10) / 10,
             }))
           : null,
       volumenTotalMercados:
-        a || errores === 0
+        a || !fallo
           ? Math.round(CIUDADES_MERCADO.reduce((sum, c) => sum + (a?.porMercado.get(c) ?? 0), 0) * 10) / 10
           : null,
       precioMedioPorMercado:
-        a || errores === 0
+        a || !fallo
           ? CIUDADES_MERCADO.map((ciudad) => {
               const pm = a?.precioPorMercado.get(ciudad);
               return {
@@ -380,7 +438,7 @@ export async function obtenerHistorial(
     historial,
     aviso:
       errores > 0
-        ? `Historial de volumen incompleto (${errores}/${grupos.length} peticiones fallaron): algunos potenciales no están limitados por volumen.`
+        ? `⚠️ Volumen sin comprobar en algunos objetos (historial no disponible, ${errores}/${grupos.length} peticiones fallaron): su potencial no está limitado por volumen.`
         : null,
   };
 }
@@ -404,11 +462,19 @@ export async function obtenerVolumenPorMercado(
   const fechaFin = finVentana.toISOString().slice(0, 10);
   const salida: Record<string, Record<string, number>> = {};
   for (const id of ids) salida[id] = {};
-  await enParalelo(lotes([...new Set(ids)], 40), 4, async (grupo) => {
+  await enParalelo(lotes([...new Set(ids)], 60), 2, async (grupo) => {
     const url =
       `${host}/api/v2/stats/history/${grupo.join(",")}.json` +
       `?locations=${encodeURIComponent(CIUDADES_MERCADO.join(","))}&qualities=1,2,3,4,5&time-scale=24`;
-    const { datos } = (await fetchJsonCacheado(url)) as { datos: HistorialAodp[]; leidoEn: number };
+    let datos: HistorialAodp[];
+    try {
+      ({ datos } = (await fetchJsonCacheado(url, {
+        cacheMs: CACHE_HISTORIAL_MS,
+        reintentos: 3,
+      })) as { datos: HistorialAodp[]; leidoEn: number });
+    } catch {
+      return; // sin volumen: el impacto en precio simplemente no se estima
+    }
     if (!Array.isArray(datos)) return;
     for (const serie of datos) {
       const ventas = (serie.data ?? [])

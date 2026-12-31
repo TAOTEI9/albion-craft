@@ -102,7 +102,7 @@ type Resultado = {
   materiales: { id: string; nombreEs?: string | null; cantidadPorUnidad: number; retornable?: boolean; artefacto?: boolean; precioUnitario?: number; ciudadCompra: string; costeBruto?: number; costeNeto: number; edadHoras: number | null; preciosPorCiudad?: { ciudad: string; precio: number; edadHoras: number | null; precioViejo: boolean }[] }[];
   costeMateriales?: number; costeUnidad: number; tarifaEstacion: number; plataReceta?: number; cantidadCraft?: number;
   venta: {
-    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean; precioMercadoFino?: boolean; avisoMercadoFino?: boolean; precioSinValidar?: boolean;
+    ciudad: string; precio: number; precioOriginal?: number; precioAjustado?: boolean; precioMercadoFino?: boolean; avisoMercadoFino?: boolean; precioSinValidar?: boolean; volumenSinComprobar?: boolean;
     edadHoras: number | null; impuesto?: number; setup?: number;
     ingresoNeto: number; modo?: string; esBlackMarket?: boolean;
     calidadEsperada?: {
@@ -144,6 +144,9 @@ type ComparativaEncantar = {
  */
 function AvisoLiquidez({ r }: { r: Resultado }) {
   const total = r.volumenTotalMercados ?? null;
+  if (r.venta.volumenSinComprobar) {
+    return <div className="aviso">⚠️ <strong>Volumen sin comprobar</strong> (historial no disponible).</div>;
+  }
   if (r.venta.precioSinValidar || total === 0) {
     return (
       <div className="aviso aviso-grave">
@@ -1123,7 +1126,9 @@ export default function Home() {
                         {calculoBuscado.calculable && calculoBuscado.resultado ? (
                           <span className={calculoBuscado.resultado.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>
                             {calculoBuscado.resultado.beneficioUnidad >= 0 ? "+" : ""}{fmt(calculoBuscado.resultado.beneficioUnidad)} plata/ud
-                            {calculoBuscado.resultado.venta.precioSinValidar || (calculoBuscado.resultado.volumenTotalMercados ?? 99) < 5
+                            {calculoBuscado.resultado.venta.volumenSinComprobar
+                              ? " · ⚠️ volumen sin comprobar"
+                              : calculoBuscado.resultado.venta.precioSinValidar || (calculoBuscado.resultado.volumenTotalMercados ?? 99) < 5
                               ? " · ⚠️ casi no se compra"
                               : calculoBuscado.rentable ? " · rentable" : " · no rentable"}
                             {perfil.usarFoco && <> · foco {fmt(calculoBuscado.resultado.focoReal)}/ud{calculoBuscado.resultado.plataPorFoco !== null && <> · {calculoBuscado.resultado.plataPorFoco.toFixed(1)} plata/foco</>}</>}
@@ -1185,7 +1190,7 @@ export default function Home() {
                 <span className="objeto-info">
                   <strong>{r.nombreEs || r.nombre}</strong> <EtiquetaTier tier={r.tier} enchant={r.enchant} /><br />
                   <span className={r.beneficioUnidad >= 0 ? "pos beneficio" : "neg beneficio"}>{r.beneficioUnidad >= 0 ? "+" : ""}{fmt(r.beneficioUnidad)} plata/ud</span>
-                  <span className="muted"> · </span><span className={`potencial ${r.potencialDiario >= 0 ? "pos" : "neg"}`}>{fmt(r.potencialDiario)}/día</span><span className="muted"> · vender: {etiquetaVenta(r.venta)}{r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día</>}{perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}{(r.volumenTotalMercados ?? 99) < 5 && <> · <span className="alerta-roja">⚠️ casi no se compra</span></>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · <span className="alerta-inline">⚠️ sin ventas ahí</span></>}</span>
+                  <span className="muted"> · </span><span className={`potencial ${r.potencialDiario >= 0 ? "pos" : "neg"}`}>{fmt(r.potencialDiario)}/día</span><span className="muted"> · vender: {etiquetaVenta(r.venta)}{r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día</>}{perfil.usarFoco && <> · foco {fmt(r.focoReal)}/ud</>}{(r.venta.avisoMercadoFino ?? r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}{r.venta.volumenSinComprobar && <> · <span className="alerta-inline">⚠️ volumen sin comprobar</span></>}{!r.venta.volumenSinComprobar && (r.volumenTotalMercados ?? 99) < 5 && <> · <span className="alerta-roja">⚠️ casi no se compra</span></>}{r.volumenDiario === 0 && (r.volumenTotalMercados ?? 0) >= 5 && <> · <span className="alerta-inline">⚠️ sin ventas ahí</span></>}</span>
                 </span>
               </summary>
               <DetalleResultado r={r} perfil={perfil} esFavorito={esFavorito(r.id)}

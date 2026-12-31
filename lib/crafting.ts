@@ -212,6 +212,7 @@ export type ResultadoCraft = {
     precioAjustado?: boolean; // true si el precio se capó por estabilidad/anti-troll
     avisoMercadoFino?: boolean; // alguna vía comparada superó 1,2× su media local (aviso en fila)
     precioSinValidar?: boolean; // sin ventas registradas 7d: precio no contrastado
+    volumenSinComprobar?: boolean; // historial falló: NO es «sin ventas»
   };
   // Vías de venta dentro de la edad máxima del perfil. Son las únicas
   // que pueden ganar como venta principal/alternativa y alimentar el
@@ -1413,7 +1414,22 @@ export function ajustarVentaAHistorico(
   perfil: Perfil,
   precioMedioPorCalidad?: (number | null)[] | null,
   precioMedioPorMercado?: PrecioMedioMercado[] | null,
+  opciones: { historialFallo?: boolean } = {},
 ): ResultadoCraft {
+  if ((!precioMedioHistorico || precioMedioHistorico <= 0) && opciones.historialFallo) {
+    // La petición de historial falló (AODP limitó peticiones): no se
+    // sabe si se vende, así que NO se marca «sin ventas» ni sin validar
+    // ni se excluye del ranking. Solo «volumen sin comprobar».
+    return {
+      ...resultado,
+      venta: {
+        ...resultado.venta,
+        precioReferenciaHistorica: null,
+        volumenSinComprobar: true,
+      },
+      avisos: [...resultado.avisos, "⚠️ Volumen sin comprobar (historial no disponible)."],
+    };
+  }
   if (!precioMedioHistorico || precioMedioHistorico <= 0) {
     // Sin ventas registradas en 7 días en ningún mercado ni calidad no
     // hay referencia contra la que validar el precio: puede ser una

@@ -204,11 +204,21 @@ export async function POST(req: Request) {
   }
 
   // Historial solo para los mejores candidatos (es pesado). El pool une el
-  // top por el orden pedido con el top por plata/foco y beneficio, para que
-  // los precios troll que luego se capan no dejen fuera a los buenos.
+  // top por el orden pedido con el top por plata/foco, beneficio y ROI,
+  // para que los precios troll que luego se capan no dejen fuera a los
+  // buenos. El ROI importa: sin foco, el potencial previo al historial es
+  // capital×ROI y objetos de beneficio bajo pero volumen enorme (cebos
+  // T1/T3) quedaban fuera del pool y no salían en el top aunque su
+  // potencial real, limitado por volumen, era de los primeros.
   const pool = new Map<string, ResultadoCraft>();
-  for (const orden of [filtros.orden, "plataPorFoco", "beneficioUnidad"] as Orden[]) {
-    for (const r of [...resultados].sort(comparar(orden)).slice(0, 400)) pool.set(r.id, r);
+  for (const orden of [filtros.orden, "plataPorFoco", "beneficioUnidad", "roi"] as Orden[]) {
+    for (const r of [...resultados].sort(comparar(orden)).slice(0, 300)) pool.set(r.id, r);
+  }
+  // Consumibles y refinados siempre al pool: son los de volumen enorme y
+  // beneficio/ud bajo (cebos, comida, pociones), justo los que el
+  // potencial previo al historial subestima. Son ~370 como máximo.
+  for (const r of resultados) {
+    if (r.categoria === "food" || r.categoria === "potion" || r.refinado) pool.set(r.id, r);
   }
   const mejores = [...pool.values()];
   const { historial, aviso: avisoHistorial } = await obtenerHistorial(host, mejores);
@@ -217,7 +227,7 @@ export async function POST(req: Request) {
   const conVolumen = mejores
     .map((r) => {
       const h = historial.get(r.id);
-      const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil, h?.precioMedioPorCalidad, h?.precioMedioPorMercado);
+      const ajustado = ajustarVentaAHistorico(r, h?.precioMedio ?? null, perfil, h?.precioMedioPorCalidad, h?.precioMedioPorMercado, { historialFallo: h?.historialFallo });
       // Volumen de la ciudad de venta FINAL (el ajuste anti-troll puede
       // cambiar ciudad ↔ Black Market), desde el desglose por mercado.
       const volumenFinal =
