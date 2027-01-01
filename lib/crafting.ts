@@ -78,6 +78,19 @@ export const CIUDADES_MERCADO = [
 // En el Black Market no se puede comprar (solo hay órdenes de compra del NPC).
 const CIUDADES_COMPRA = CIUDADES_MERCADO.filter((c) => c !== "Black Market");
 
+// Ciudades sin PvP full loot: las cinco reales y Brecilien. Fuera
+// Caerleon (rodeada de zonas rojas), el Black Market y los HO.
+export const CIUDADES_SEGURAS = [
+  "Bridgewatch",
+  "Fort Sterling",
+  "Lymhurst",
+  "Martlock",
+  "Thetford",
+  "Brecilien",
+] as const;
+export const esCiudadSegura = (ciudad: string) =>
+  (CIUDADES_SEGURAS as readonly string[]).includes(ciudad);
+
 // ---------------------------------------------------------------------------
 // Tipos de entrada/salida
 // ---------------------------------------------------------------------------
@@ -159,6 +172,9 @@ export type OpcionesCalculo = {
   hoCalidad?: number;
   /** Solo coste de craftear, sin exigir precio de venta (versión base al encantar). */
   soloCoste?: boolean;
+  /** Compra, crafteo y venta solo en ciudades seguras: sin Caerleon,
+   *  sin Black Market y sin HO (se recalcula en ciudad segura). */
+  soloZonaSegura?: boolean;
 };
 
 export type MaterialCalculado = {
@@ -224,9 +240,13 @@ export type ResultadoCraft = {
   // del plan, asumiendo el usuario el riesgo; si nunca hubo precio en
   // un mercado, no aparece y la interfaz lo bloquea.
   mercadosVentaReparto: OpcionVenta[];
-  beneficioUnidad: number; // escenario principal (según perfil.usarFoco)
+  beneficioUnidad: number; // escenario principal (con foco si hay foco; si no, sin foco)
   beneficioConFoco: number;
   beneficioSinFoco: number;
+  costeUnidadConFoco: number;
+  costeUnidadSinFoco: number;
+  /** true si el cálculo se hizo solo en ciudades seguras. */
+  zonaSegura: boolean;
   roi: number; // beneficio / costeUnidad
   focoBaseUnidad: number;
   fce: number;
@@ -236,6 +256,10 @@ export type ResultadoCraft = {
   fameEfectiva: number; // con +50% si premium
   volumenDiario: number | null; // ventas/día en la ciudad de venta (AODP)
   unidadesPotenciales: number;
+  /** Reparto del potencial: el foco solo limita estas unidades; el
+   *  resto se craftea sin foco si sigue siendo rentable. */
+  unidadesConFoco: number;
+  unidadesSinFoco: number;
   potencialDiario: number;
   factorLimitante: "volumen" | "capital" | "foco" | "sin-limite";
   avisos: string[];
@@ -433,6 +457,7 @@ export function bonusProduccion(
   conFoco: boolean,
   bonoDiario: BonoDiario[] = [],
   zona: ZonaResuelta = { zona: null, bioma: null, calidad: null, aviso: null },
+  soloZonaSegura = false,
 ): BonusProduccion {
   // Los cebos no traen craftingcategory en el archivo del juego y no hay
   // modificador "bait" en craftingmodifiers: no tienen ciudad de bono
@@ -466,10 +491,16 @@ export function bonusProduccion(
   } else {
     base = 18; // bonus de ciudad real
     if (perfil.lugarCrafteo === "ciudad-bono") {
-      ciudadCrafteo = esCebo ? perfil.ciudadNormal : item.ciudadBono ?? perfil.ciudadNormal;
-      esEspecialidad = !esCebo && Boolean(item.ciudadBono);
+      // Solo zona segura: si la ciudad de bono es Caerleon (comida), se
+      // craftea en la ciudad normal segura del perfil sin especialidad,
+      // en vez de mandar a zona roja o excluir el objeto.
+      const bonoSeguro = item.ciudadBono && (!soloZonaSegura || esCiudadSegura(item.ciudadBono));
+      ciudadCrafteo = esCebo || !bonoSeguro ? perfil.ciudadNormal : item.ciudadBono!;
+      esEspecialidad = !esCebo && Boolean(bonoSeguro);
     } else {
-      ciudadCrafteo = perfil.ciudadNormal;
+      ciudadCrafteo = soloZonaSegura && !esCiudadSegura(perfil.ciudadNormal)
+        ? "Lymhurst"
+        : perfil.ciudadNormal;
       esEspecialidad =
         !esCebo &&
         Boolean(item.ciudadBono) &&
@@ -741,6 +772,7 @@ function candidatosPrecio(
   edadMaxHoras: number | null,
   ahora: Date,
   calidad = 1,
+  soloZonaSegura = false,
 ): Candidato[] {
   if (!precios) return [];
   const candidatos: Candidato[] = [];
@@ -751,6 +783,7 @@ function candidatosPrecio(
     // fuera de la vía «orden» y único mercado de la vía «instantánea».
     if (tipo === "ventaOrden" && p.ciudad === "Black Market") continue;
     if (tipo === "ventaInstantanea" && p.ciudad !== "Black Market") continue;
+    if (soloZonaSegura && !esCiudadSegura(p.ciudad)) continue;
     const precio = tipo === "ventaInstantanea" ? p.compraMax : p.ventaMin;
     const fecha = tipo === "ventaInstantanea" ? p.compraFecha : p.ventaFecha;
     if (!precio || precio <= 0) continue;
@@ -779,8 +812,9 @@ function mejorPrecio(
   edadMaxHoras: number | null,
   ahora: Date,
   calidad = 1,
+  soloZonaSegura = false,
 ): Candidato | null {
-  const filtrados = candidatosPrecio(precios, tipo, edadMaxHoras, ahora, calidad);
+  const filtrados = candidatosPrecio(precios, tipo, edadMaxHoras, ahora, calidad, soloZonaSegura);
   if (filtrados.length === 0) return null;
   if (tipo !== "compra") {
     return filtrados.reduce((a, b) => (b.precio > a.precio ? b : a));
@@ -817,19 +851,33 @@ export function calcularCraft(
   const edadMax = opciones.edadMaxHoras === undefined ? 24 : opciones.edadMaxHoras;
   const ahora = opciones.ahora ?? new Date();
   const bonoDiario = opciones.bonoDiario ?? [];
+  const soloZonaSegura = opciones.soloZonaSegura === true;
   const avisos: string[] = [];
+  // Solo zona segura: nada de HO ni de ciudad normal en Caerleon; se
+  // recalcula en ciudad segura (con bono si la suya es segura).
+  const perfilCalculo: Perfil = soloZonaSegura
+    ? {
+        ...perfil,
+        lugarCrafteo: perfil.lugarCrafteo === "ho" ? "ciudad-bono" : perfil.lugarCrafteo,
+        ciudadNormal: esCiudadSegura(perfil.ciudadNormal) ? perfil.ciudadNormal : "Lymhurst",
+      }
+    : perfil;
+  // Sin foco disponible el escenario principal es sin foco: el foco solo
+  // limita la parte crafteada con foco, no todo el plan. Si sin foco
+  // sigue habiendo ganancia, se recomienda hasta capital/volumen.
+  const usarFocoPrincipal = perfil.usarFoco && perfil.focoDisponible > 0;
 
-  const zona = perfil.lugarCrafteo === "ho" ? resolverZonaHO(perfil, opciones) : null;
+  const zona = perfilCalculo.lugarCrafteo === "ho" ? resolverZonaHO(perfilCalculo, opciones) : null;
   if (zona?.aviso) avisos.push(zona.aviso);
   const zonaVacia: ZonaResuelta = { zona: null, bioma: null, calidad: null, aviso: null };
-  const bonusCon = bonusProduccion(item, perfil, true, bonoDiario, zona ?? zonaVacia);
-  const bonusSin = bonusProduccion(item, perfil, false, bonoDiario, zona ?? zonaVacia);
-  const principal = perfil.usarFoco ? bonusCon : bonusSin;
+  const bonusCon = bonusProduccion(item, perfilCalculo, true, bonoDiario, zona ?? zonaVacia, soloZonaSegura);
+  const bonusSin = bonusProduccion(item, perfilCalculo, false, bonoDiario, zona ?? zonaVacia, soloZonaSegura);
+  const principal = usarFocoPrincipal ? bonusCon : bonusSin;
 
   // Materiales al precio más barato entre ciudades (con antigüedad).
   const materiales: MaterialCalculado[] = [];
   for (const material of item.receta) {
-    const mejor = mejorPrecio(precios.get(material.id), "compra", edadMax, ahora);
+    const mejor = mejorPrecio(precios.get(material.id), "compra", edadMax, ahora, 1, soloZonaSegura);
     if (!mejor) {
       return { ok: false, motivo: `sin precio de compra para ${material.id}` };
     }
@@ -847,7 +895,7 @@ export function calcularCraft(
       edadHoras: mejor.edad,
       costeBruto,
       costeNeto: material.retornable ? costeBruto * (1 - principal.retorno) : costeBruto,
-      preciosPorCiudad: candidatosPrecio(precios.get(material.id), "compra", null, ahora).map((c) => ({
+      preciosPorCiudad: candidatosPrecio(precios.get(material.id), "compra", null, ahora, 1, soloZonaSegura).map((c) => ({
         ciudad: c.ciudad,
         precio: c.precio,
         edadHoras: c.edad,
@@ -870,13 +918,13 @@ export function calcularCraft(
   // esperado con foco y sin foco se calculan por separado. Sin precio
   // fresco de una calidad se usa el de la inferior (una pieza mejor
   // siempre se puede vender al precio de la peor), nunca se inventa.
-  const impuesto = perfil.premium ? 0.04 : 0.08;
-  const conCalidad = perfil.calidadEsperada && itemTieneCalidad(item);
-  const puntosCon = puntosCalidad(item, perfil.niveles, true);
-  const puntosSin = puntosCalidad(item, perfil.niveles, false);
+  const impuesto = perfilCalculo.premium ? 0.04 : 0.08;
+  const conCalidad = perfilCalculo.calidadEsperada && itemTieneCalidad(item);
+  const puntosCon = puntosCalidad(item, perfilCalculo.niveles, true);
+  const puntosSin = puntosCalidad(item, perfilCalculo.niveles, false);
   const probsCon = probabilidadesCalidad(puntosCon.total);
   const probsSin = probabilidadesCalidad(puntosSin.total);
-  const probsPrincipal = perfil.usarFoco ? probsCon : probsSin;
+  const probsPrincipal = usarFocoPrincipal ? probsCon : probsSin;
   const factorNeto = (modo: ModoVenta) => 1 - impuesto - (modo === "orden" ? 0.025 : 0);
   const opcionDe = (c: Candidato | null, modo: ModoVenta): OpcionVenta | null =>
     c
@@ -910,6 +958,7 @@ export function calcularCraft(
         edadLimite,
         ahora,
         q,
+        soloZonaSegura,
       ).find((c) => c.ciudad === ciudad);
       const precioBruto = cand?.precioOriginal ?? 0;
       const fresco = cand !== undefined;
@@ -953,7 +1002,7 @@ export function calcularCraft(
       ingresoNeto: precioEsperado * factorNeto(modo),
       esBlackMarket: ciudad === "Black Market",
       calidadEsperada: {
-        puntos: perfil.usarFoco ? puntosCon.total : puntosSin.total,
+        puntos: usarFocoPrincipal ? puntosCon.total : puntosSin.total,
         puntosConFoco: puntosCon.total,
         puntosSinFoco: puntosSin.total,
         ingresoNetoConFoco: esperado(probsCon) * factorNeto(modo),
@@ -978,24 +1027,24 @@ export function calcularCraft(
       // no excluye); entre ellas gana el mayor precio esperado.
       const ciudades = !incluirCiudades
         ? []
-        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadLimite, ahora).map((c) => c.ciudad);
+        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadLimite, ahora, 1, soloZonaSegura).map((c) => c.ciudad);
       opcionesCiudad = ciudades
         .map((ciudad) => opcionEsperada(ciudad, "orden", edadLimite))
         .filter((o): o is OpcionVenta => o !== null)
         .sort((a, b) => b.ingresoNeto - a.ingresoNeto);
       opcionBM =
-        candidatosPrecio(precios.get(item.id), "ventaInstantanea", edadLimite, ahora).length > 0
+        candidatosPrecio(precios.get(item.id), "ventaInstantanea", edadLimite, ahora, 1, soloZonaSegura).length > 0
           ? opcionEsperada("Black Market", "instantanea", edadLimite)
           : null;
     } else {
       opcionesCiudad = !incluirCiudades
         ? []
-        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadLimite, ahora)
+        : candidatosPrecio(precios.get(item.id), "ventaOrden", edadLimite, ahora, 1, soloZonaSegura)
             .sort((a, b) => b.precio - a.precio)
             .map((c) => opcionDe(c, "orden"))
             .filter((o): o is OpcionVenta => o !== null);
       opcionBM = opcionDe(
-        mejorPrecio(precios.get(item.id), "ventaInstantanea", edadLimite, ahora),
+        mejorPrecio(precios.get(item.id), "ventaInstantanea", edadLimite, ahora, 1, soloZonaSegura),
         "instantanea",
       );
     }
@@ -1045,7 +1094,7 @@ export function calcularCraft(
   // ciudad de la compra principal. En HO no se toca: ahí el retorno
   // sí depende del hideout elegido.
   let ciudadCrafteo = principal.ciudadCrafteo;
-  if (perfil.lugarCrafteo !== "ho" && !item.ciudadBono && materiales.length > 0) {
+  if (perfilCalculo.lugarCrafteo !== "ho" && !item.ciudadBono && materiales.length > 0) {
     const compraPorCiudad = new Map<string, number>();
     for (const m of materiales) {
       compraPorCiudad.set(m.ciudadCompra, (compraPorCiudad.get(m.ciudadCompra) ?? 0) + m.costeBruto);
@@ -1076,7 +1125,7 @@ export function calcularCraft(
     );
   }
 
-  const tarifa = perfil.lugarCrafteo === "ho" ? perfil.tarifaHO : perfil.tarifaEstacion;
+  const tarifa = perfilCalculo.lugarCrafteo === "ho" ? perfilCalculo.tarifaHO : perfilCalculo.tarifaEstacion;
   const tarifaEstacion = item.itemValue * 0.1125 * (tarifa / 100);
   const plataReceta = item.plataReceta / Math.max(1, item.cantidadCraft);
 
@@ -1090,9 +1139,9 @@ export function calcularCraft(
   };
   const conFoco = escenario(bonusCon.retorno, ingresoConFoco);
   const sinFoco = escenario(bonusSin.retorno, ingresoSinFoco);
-  const escPrincipal = perfil.usarFoco ? conFoco : sinFoco;
+  const escPrincipal = usarFocoPrincipal ? conFoco : sinFoco;
 
-  const { fce } = fceParaItem(item, perfil.niveles);
+  const { fce } = fceParaItem(item, perfilCalculo.niveles);
   const focoReal = focoRealUnidad(item, fce);
 
   const resultado: ResultadoCraft = {
@@ -1107,7 +1156,7 @@ export function calcularCraft(
     refinado: item.refinado,
     cantidadCraft: Math.max(1, item.cantidadCraft),
     ciudadBono: item.ciudadBono,
-    lugarCrafteo: perfil.lugarCrafteo,
+    lugarCrafteo: perfilCalculo.lugarCrafteo,
     ciudadCrafteo,
     esEspecialidad: principal.esEspecialidad,
     bonus: {
@@ -1132,15 +1181,20 @@ export function calcularCraft(
     beneficioUnidad: escPrincipal.beneficio,
     beneficioConFoco: conFoco.beneficio,
     beneficioSinFoco: sinFoco.beneficio,
+    costeUnidadConFoco: conFoco.costeUnidad,
+    costeUnidadSinFoco: sinFoco.costeUnidad,
+    zonaSegura: soloZonaSegura,
     roi: escPrincipal.costeUnidad > 0 ? escPrincipal.beneficio / escPrincipal.costeUnidad : 0,
     focoBaseUnidad: item.focoBase,
     fce,
     focoReal,
     plataPorFoco: focoReal > 0 ? (conFoco.beneficio - sinFoco.beneficio) / focoReal : null,
     fame: item.fame,
-    fameEfectiva: item.fame * (perfil.premium ? 1.5 : 1),
+    fameEfectiva: item.fame * (perfilCalculo.premium ? 1.5 : 1),
     volumenDiario: null,
     unidadesPotenciales: 0,
+    unidadesConFoco: 0,
+    unidadesSinFoco: 0,
     potencialDiario: 0,
     factorLimitante: "sin-limite",
     avisos,
@@ -1174,6 +1228,8 @@ export type ViaEncantar = {
   plataReceta: number;
   focoReal: number;
   retorno: number;
+  retornoConFoco?: number;
+  retornoSinFoco?: number;
   ciudadCrafteo: string;
 };
 
@@ -1228,6 +1284,8 @@ export function compararEncantar(
     plataReceta: resultado.plataReceta,
     focoReal: resultado.focoReal,
     retorno: resultado.retorno,
+    retornoConFoco: resultado.retornoConFoco,
+    retornoSinFoco: resultado.retornoSinFoco,
     ciudadCrafteo: resultado.ciudadCrafteo,
   }];
   let aviso: string | null = null;
@@ -1236,7 +1294,7 @@ export function compararEncantar(
   // el resto de materiales); sin precio no hay vía que valga.
   const materialPaso = (paso: number): MaterialCalculado | null => {
     const id = `T${item.tier}_${MATERIAL_ENCANTAR[paso - 1]}`;
-    const mejor = mejorPrecio(precios.get(id), "compra", edadMax, ahora);
+    const mejor = mejorPrecio(precios.get(id), "compra", edadMax, ahora, 1, opciones.soloZonaSegura === true);
     if (!mejor) { aviso = `Sin precio fresco de ${NOMBRE_ENCANTAR[paso - 1].toLowerCase()} T${item.tier}: no se puede comparar el encantar.`; return null; }
     return {
       id,
@@ -1251,7 +1309,8 @@ export function compararEncantar(
       costeBruto: cantidadPorPaso * mejor.precio,
       costeNeto: cantidadPorPaso * mejor.precio,
       preciosPorCiudad: (precios.get(id) ?? [])
-        .filter((p) => (p.calidad ?? 1) === 1 && p.ventaMin > 0 && (CIUDADES_COMPRA as readonly string[]).includes(p.ciudad))
+        .filter((p) => (p.calidad ?? 1) === 1 && p.ventaMin > 0 && (CIUDADES_COMPRA as readonly string[]).includes(p.ciudad)
+          && (opciones.soloZonaSegura !== true || esCiudadSegura(p.ciudad)))
         .map((p) => {
           const edad = edadHoras(p.ventaFecha, ahora);
           return { ciudad: p.ciudad, precio: p.ventaMin, edadHoras: edad, precioViejo: edadMax != null && (edad == null || edad > edadMax) };
@@ -1284,6 +1343,8 @@ export function compararEncantar(
       plataReceta: calculo.resultado.plataReceta,
       focoReal: calculo.resultado.focoReal,
       retorno: calculo.resultado.retorno,
+      retornoConFoco: calculo.resultado.retornoConFoco,
+      retornoSinFoco: calculo.resultado.retornoSinFoco,
       ciudadCrafteo: calculo.resultado.ciudadCrafteo,
     };
   };
@@ -1307,37 +1368,78 @@ export function compararEncantar(
 }
 
 /**
- * Potencial diario: unidades que caben por volumen de ventas, capital y
- * foco (el menor manda), por el beneficio por unidad. Sin volumen conocido
- * (null) solo limitan capital y foco. El capital se supone inmovilizado un
- * día por unidad (comprar materiales → vender), sin rotación intradía.
+ * Potencial diario mixto con/sin foco: el foco solo limita las unidades
+ * crafteadas con foco. Si sin foco sigue habiendo ganancia, el resto se
+ * sigue crafteando sin foco hasta agotar capital o volumen de ventas
+ * (antes, con 0 de foco y 2M de capital, el potencial salía ~0 aunque
+ * el objeto ganara plata sin foco). Solo si sin foco se pierde plata el
+ * foco limita el total. Sin volumen conocido (null) limita el capital.
+ * El capital se supone inmovilizado un día por unidad, sin rotación.
  */
 export function aplicarVolumen(
   resultado: ResultadoCraft,
   volumenDiario: number | null,
   perfil: Perfil,
+  volumenTotalDiario?: number | null,
 ): ResultadoCraft {
-  const limites: { factor: ResultadoCraft["factorLimitante"]; unidades: number }[] = [];
-  if (volumenDiario != null && Number.isFinite(volumenDiario)) {
-    limites.push({ factor: "volumen", unidades: volumenDiario });
+  const costeCon = resultado.costeUnidadConFoco ?? resultado.costeUnidad;
+  const costeSin = resultado.costeUnidadSinFoco ?? resultado.costeUnidad;
+  // Tope duro de volumen: nunca recomendar más que lo registrado. Si
+  // entre todos los mercados con datos solo se registran 20/día, el
+  // potencial no propone 100 aunque sobre capital y foco. Sin registro
+  // en la ciudad de venta pero con total conocido, manda el total.
+  const topesVolumen = [volumenDiario, volumenTotalDiario]
+    .filter((v): v is number => v != null && Number.isFinite(v));
+  const volumenLibre0 = topesVolumen.length
+    ? Math.max(0, Math.floor(Math.min(...topesVolumen)))
+    : Number.POSITIVE_INFINITY;
+  let capitalLibre = Math.max(0, perfil.capital);
+  let volumenLibre = volumenLibre0;
+  let unidadesConFoco = 0;
+  let unidadesSinFoco = 0;
+
+  const conFocoViable =
+    perfil.usarFoco && resultado.focoReal > 0 && perfil.focoDisponible > 0;
+  if (conFocoViable) {
+    unidadesConFoco = Math.max(0, Math.floor(Math.min(
+      volumenLibre,
+      costeCon > 0 ? capitalLibre / costeCon : Number.POSITIVE_INFINITY,
+      perfil.focoDisponible / resultado.focoReal,
+    )));
+    capitalLibre -= unidadesConFoco * costeCon;
+    volumenLibre -= unidadesConFoco;
   }
-  if (resultado.costeUnidad > 0) {
-    limites.push({ factor: "capital", unidades: perfil.capital / resultado.costeUnidad });
+  // Resto sin foco: si es rentable, hasta capital/volumen. Si no se usa
+  // foco (o el objeto no gasta foco, cebos), todo va sin foco aunque el
+  // beneficio sea negativo, para que el potencial refleje la pérdida.
+  if (resultado.beneficioSinFoco > 0 || !conFocoViable) {
+    unidadesSinFoco = Math.max(0, Math.floor(Math.min(
+      volumenLibre,
+      costeSin > 0 ? capitalLibre / costeSin : Number.POSITIVE_INFINITY,
+    )));
+    capitalLibre -= unidadesSinFoco * costeSin;
+    volumenLibre -= unidadesSinFoco;
   }
-  if (perfil.usarFoco && resultado.focoReal > 0) {
-    limites.push({ factor: "foco", unidades: perfil.focoDisponible / resultado.focoReal });
+
+  const unidades = unidadesConFoco + unidadesSinFoco;
+  let factorLimitante: ResultadoCraft["factorLimitante"] = "sin-limite";
+  if (topesVolumen.length > 0 && volumenLibre <= 0) {
+    factorLimitante = "volumen";
+  } else if (capitalLibre < (resultado.beneficioSinFoco > 0 || !conFocoViable ? costeSin : costeCon)) {
+    factorLimitante = "capital";
+  } else if (conFocoViable && resultado.beneficioSinFoco <= 0) {
+    factorLimitante = "foco";
   }
-  const limitante = limites.reduce<{ factor: ResultadoCraft["factorLimitante"]; unidades: number }>(
-    (min, l) => (l.unidades < min.unidades ? l : min),
-    { factor: "sin-limite", unidades: Number.POSITIVE_INFINITY },
-  );
-  const unidades = Number.isFinite(limitante.unidades) ? Math.floor(limitante.unidades) : 0;
   return {
     ...resultado,
     volumenDiario,
     unidadesPotenciales: unidades,
-    potencialDiario: unidades * resultado.beneficioUnidad,
-    factorLimitante: limitante.factor,
+    unidadesConFoco,
+    unidadesSinFoco,
+    potencialDiario:
+      unidadesConFoco * resultado.beneficioConFoco +
+      unidadesSinFoco * resultado.beneficioSinFoco,
+    factorLimitante,
   };
 }
 

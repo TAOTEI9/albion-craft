@@ -44,6 +44,7 @@ type Filtros = {
   incluirRefinados: boolean;
   soloRentables: boolean;
   soloDesbloqueados: boolean;
+  soloZonaSegura: boolean;
   hoBioma?: string;
   hoCalidad?: number;
   bonoDiarioManual?: BonoDiario[];
@@ -108,6 +109,7 @@ function normalizarFiltros(body: Record<string, unknown>, query: URLSearchParams
     incluirRefinados: leer("incluirRefinados") !== false && leer("incluirRefinados") !== "false",
     soloRentables: leer("soloRentables") === true || leer("soloRentables") === "true",
     soloDesbloqueados: leer("soloDesbloqueados") === true || leer("soloDesbloqueados") === "true",
+    soloZonaSegura: leer("soloZonaSegura") === true || leer("soloZonaSegura") === "true",
     hoBioma: typeof f.hoBioma === "string" ? f.hoBioma : undefined,
     hoCalidad: f.hoCalidad ? numero(f.hoCalidad, 0, 1, 6) : undefined,
     bonoDiarioManual,
@@ -187,6 +189,7 @@ export async function POST(req: Request) {
       modoVenta: filtros.modoVenta,
       bonoDiario: bono.bonos,
       edadMaxHoras: filtros.edadMaxHoras,
+      soloZonaSegura: filtros.soloZonaSegura,
       ahora,
       hoBioma: filtros.hoBioma,
       hoCalidad: filtros.hoCalidad,
@@ -234,7 +237,7 @@ export async function POST(req: Request) {
         h?.volumenPorMercado?.find((m) => m.ciudad === ajustado.venta.ciudad)?.volumenDiario ??
         h?.volumenCiudadVenta ??
         null;
-      const conVol = aplicarVolumen(ajustado, volumenFinal, perfil);
+      const conVol = aplicarVolumen(ajustado, volumenFinal, perfil, h?.volumenTotalMercados ?? null);
       if (volumenFinal === 0 && (h?.ventasRegistradas ?? 0) > 0) {
         conVol.avisos = [
           ...conVol.avisos,
@@ -260,7 +263,28 @@ export async function POST(req: Request) {
       `${sinValidar} objetos fuera del ranking por precio sin validar (sin ventas registradas en 7 días en ningún mercado).`,
     );
   }
-  conVolumen.sort(comparar(filtros.orden));
+  // Filtro de cordura del top: fuera lo que se vende poco Y da poco en
+  // total. Se queda si el beneficio por unidad o el potencial diario es
+  // alto (p. ej. 5 ventas/día a 2M de beneficio sí renta). Umbrales:
+  // volumen registrado <50/día, potencial <250.000/día y beneficio
+  // <50.000/ud. Volumen desconocido (historial falló) no se castiga:
+  // desconocido no es cero.
+  const antesCordura = conVolumen.length;
+  const conCordura = conVolumen.filter((r) => {
+    const volumen = historial.get(r.id)?.volumenTotalMercados ?? r.volumenDiario;
+    if (volumen === null || volumen === undefined) return true;
+    return !(
+      volumen < 50 &&
+      r.potencialDiario < 250_000 &&
+      r.beneficioUnidad < 50_000
+    );
+  });
+  if (antesCordura > conCordura.length) {
+    avisos.push(
+      `${antesCordura - conCordura.length} objetos fuera del top por volumen y beneficio bajos (<50 ventas/día y <250.000 de potencial/día).`,
+    );
+  }
+  conCordura.sort(comparar(filtros.orden));
 
   return NextResponse.json({
     ok: true,
@@ -282,6 +306,7 @@ export async function POST(req: Request) {
       incluirRefinados: filtros.incluirRefinados,
       soloRentables: filtros.soloRentables,
       soloDesbloqueados: filtros.soloDesbloqueados,
+      soloZonaSegura: filtros.soloZonaSegura,
       lugarCrafteo: perfil.lugarCrafteo,
       usarFoco: perfil.usarFoco,
       calidadEsperada: perfil.calidadEsperada,
@@ -297,7 +322,7 @@ export async function POST(req: Request) {
     },
     // El desglose por mercado solo viaja en el top mostrado, para no
     // inflar la respuesta con los cientos de candidatos del pool.
-    resultados: conVolumen.slice(0, filtros.limite).map((r) => ({
+    resultados: conCordura.slice(0, filtros.limite).map((r) => ({
       ...r,
       mercadosVenta: mercadosVentaParaCliente(r),
       mercadosVentaReparto: undefined,

@@ -237,7 +237,7 @@ export async function POST(req: Request) {
     h?.volumenPorMercado?.find((m) => m.ciudad === ajustado.venta.ciudad)?.volumenDiario ??
     h?.volumenCiudadVenta ??
     null;
-  const conVolumen = aplicarVolumen(ajustado, volumenFinal, perfil);
+  const conVolumen = aplicarVolumen(ajustado, volumenFinal, perfil, h?.volumenTotalMercados ?? null);
   if (volumenFinal === 0) {
     conVolumen.avisos = [
       ...conVolumen.avisos,
