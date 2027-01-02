@@ -15,6 +15,7 @@ import { guardarFavoritos, leerFavoritos, type Favorito } from "@/lib/favoritos"
 import { optimizarRuta, type AccionRuta } from "@/lib/rutaPlanDia";
 import { nombreMaterialEs as nombreMaterial } from "@/lib/nombresMaterial";
 import { famaEntreNiveles } from "@/lib/famaEstudio";
+import { costeAjustesCuota } from "@/lib/ajustesCuota";
 
 const fmt = (n: number) => Math.round(n).toLocaleString("es-ES");
 // La edad viene calculada por el servidor al leer precios; sumamos el
@@ -98,6 +99,7 @@ type Resultado = {
   beneficioConFoco?: number; beneficioSinFoco?: number;
   costeUnidadConFoco?: number; costeUnidadSinFoco?: number;
   volumenDiario: number | null; unidadesPotenciales: number; potencialDiario: number; factorLimitante: string;
+  ajustesCuotaEst?: number; costeAjustesCuota?: number;
   unidadesConFoco?: number; unidadesSinFoco?: number;
   volumenPorMercado?: { ciudad: string; volumenDiario: number }[] | null;
   mercadosVenta?: {
@@ -247,7 +249,14 @@ function aplicarPreciosManuales(r: Resultado, manual: PreciosManuales): Resultad
     }
     return conManual;
   })();
-  const beneficioUnidad = venta.ingresoNeto - costeUnidad;
+  // Ajustes de cuota estimados con el precio (manual o de la app) para
+  // las unidades potenciales: ya van restados del beneficio.
+  const ajustesNuevos = costeAjustesCuota(venta.precio, r.unidadesPotenciales,
+    r.volumenDiario, venta.modo === "orden");
+  const deltaAjusteUnidad = r.unidadesPotenciales > 0
+    ? (ajustesNuevos.coste - (r.costeAjustesCuota ?? 0)) / r.unidadesPotenciales : 0;
+  const beneficioUnidad = venta.ingresoNeto - costeUnidad
+    - (r.unidadesPotenciales > 0 ? ajustesNuevos.coste / r.unidadesPotenciales : 0);
   // Beneficio con/sin foco con los precios manuales: el material manual
   // afecta distinto según el retorno de cada escenario.
   const deltaVenta = venta.ingresoNeto - r.venta.ingresoNeto;
@@ -260,10 +269,10 @@ function aplicarPreciosManuales(r: Resultado, manual: PreciosManuales): Resultad
       return sum + (brutoDespues - brutoAntes) * (m.retornable !== false ? 1 - retorno : 1);
     }, 0);
   const beneficioConFoco = r.beneficioConFoco !== undefined
-    ? r.beneficioConFoco + deltaVenta - deltaMaterialesEscenario(r.retornoConFoco ?? r.retorno)
+    ? r.beneficioConFoco + deltaVenta - deltaMaterialesEscenario(r.retornoConFoco ?? r.retorno) - deltaAjusteUnidad
     : undefined;
   const beneficioSinFoco = r.beneficioSinFoco !== undefined
-    ? r.beneficioSinFoco + deltaVenta - deltaMaterialesEscenario(r.retornoSinFoco ?? r.retorno)
+    ? r.beneficioSinFoco + deltaVenta - deltaMaterialesEscenario(r.retornoSinFoco ?? r.retorno) - deltaAjusteUnidad
     : undefined;
   const encantar = r.encantar ? (() => {
     const vias = r.encantar!.vias.map((v) => {
@@ -279,7 +288,7 @@ function aplicarPreciosManuales(r: Resultado, manual: PreciosManuales): Resultad
       });
       const delta = mats.reduce((s, m, i) => s + m.costeNeto - v.materiales[i].costeNeto, 0);
       const coste = v.costeUnidad + delta;
-      return { ...v, materiales: mats, costeUnidad: coste, beneficioUnidad: venta.ingresoNeto - coste };
+      return { ...v, materiales: mats, costeUnidad: coste, beneficioUnidad: venta.ingresoNeto - coste - (r.unidadesPotenciales > 0 ? ajustesNuevos.coste / r.unidadesPotenciales : 0) };
     });
     const mejor = vias.reduce((a, b) => (b.costeUnidad < a.costeUnidad ? b : a));
     const mejorEncantar = vias.filter((v) => v.tipo !== "directa")
@@ -293,6 +302,8 @@ function aplicarPreciosManuales(r: Resultado, manual: PreciosManuales): Resultad
     ...r, materiales, venta, mercadosVenta, encantar, costeUnidad,
     costeMateriales: r.costeMateriales !== undefined ? r.costeMateriales + deltaMateriales : undefined,
     beneficioUnidad,
+    ajustesCuotaEst: ajustesNuevos.ajustes,
+    costeAjustesCuota: ajustesNuevos.coste,
     beneficioConFoco,
     beneficioSinFoco,
     costeUnidadConFoco: r.costeUnidadConFoco !== undefined && beneficioConFoco !== undefined
@@ -449,10 +460,13 @@ function calcularPlan(r: Resultado, unidadesPedidas: number, ciudadBase: string 
   const recetaTotal = (r.plataReceta ?? 0) * unidades;
   const inversion = costeCompra + tarifaTotal + recetaTotal;
   const ingresos = r.venta.ingresoNeto * unidades;
-  const beneficio = ingresos - inversion;
+  const ajustesVenta = costeAjustesCuota(r.venta.precio, unidades,
+    r.volumenDiario, r.venta.modo === "orden");
+  const beneficio = ingresos - inversion - ajustesVenta.coste;
   return {
     porCrafteo, crafteos, unidades, lineas, costeCompra, tarifaTotal, recetaTotal,
     inversion, ingresos, beneficio,
+    ajustesCuotaEst: ajustesVenta.ajustes, costeAjustesCuota: ajustesVenta.coste,
     beneficioUnidad: unidades > 0 ? beneficio / unidades : 0,
     roi: inversion > 0 ? beneficio / inversion : 0,
     unidadesConFoco, unidadesSinFoco, retornoMedio,
@@ -620,15 +634,21 @@ function PlanCrafteo({ r: rOriginal, perfil, manual, alCambiarManual }: {
     const volumen = r.volumenPorMercado?.find((m) => m.ciudad === ciudad)?.volumenDiario
       ?? (ciudad === r.venta.ciudad ? r.volumenDiario : null);
     const cantidad = cantidadReparto(ciudad);
+    const ajustesFila = opcion
+      ? costeAjustesCuota(opcion.precio, cantidad, volumen, opcion.modo === "orden" && ciudad !== "Black Market")
+      : { ajustes: 0, coste: 0 };
     return {
       ciudad, opcion, volumen, cantidad,
+      ajustesCuotaEst: ajustesFila.ajustes, costeAjustesCuota: ajustesFila.coste,
       ingresos: opcion ? opcion.ingresoNeto * cantidad : 0,
       dias: cantidad > 0 && volumen !== null && volumen > 0 ? cantidad / volumen : null,
     };
   });
   const sumaReparto = filasReparto.reduce((sum, f) => sum + f.cantidad, 0);
   const ingresosReparto = filasReparto.reduce((sum, f) => sum + f.ingresos, 0);
-  const beneficioReparto = ingresosReparto - plan.inversion;
+  const costeAjustesReparto = filasReparto.reduce((sum, f) => sum + f.costeAjustesCuota, 0);
+  const ajustesReparto = filasReparto.reduce((sum, f) => sum + f.ajustesCuotaEst, 0);
+  const beneficioReparto = ingresosReparto - plan.inversion - costeAjustesReparto;
   const diasReparto = filasReparto.reduce<number | null>(
     (max, f) => (f.dias !== null ? Math.max(max ?? 0, f.dias) : max), null);
   const sinVolumenReparto = filasReparto.filter((f) => f.cantidad > 0 && (f.volumen === null || f.volumen === 0));
@@ -675,7 +695,7 @@ function PlanCrafteo({ r: rOriginal, perfil, manual, alCambiarManual }: {
       `Craftear: ${r.ciudadCrafteo} (${retornoTxt}${notaSinBonoCiudad(r)}) · mejor venta: ${etiquetaVenta(r.venta)} a ${fmt(r.venta.precio)}${manual.venta[r.venta.ciudad] !== undefined ? " (manual)" : ""}${r.venta.calidadEsperada ? " (esperado según calidad al craftear, estimación)" : ""}`,
       `Reparto (${fmt(sumaReparto)} de ${fmt(plan.unidades)} ud):`,
       ...filasReparto.filter((f) => f.cantidad > 0).map((f) =>
-        `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"}${manual.venta[f.ciudad] !== undefined ? " (manual)" : ` (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioViejo ? ", ⚠️ precio viejo: confírmalo en el juego" : ""}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""})`} = ${fmt(f.ingresos)} netos${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
+        `  ${fmt(f.cantidad)}× en ${etiquetaVenta({ ciudad: f.ciudad })} a ${f.opcion ? fmt(f.opcion.precio) : "sin precio"}${manual.venta[f.ciudad] !== undefined ? " (manual)" : ` (${edadTxt(f.opcion?.edadHoras ?? null)}${f.opcion?.precioViejo ? ", ⚠️ precio viejo: confírmalo en el juego" : ""}${f.opcion?.precioMercadoFino ? ", ⚠️ mercado fino, precio capado" : ""})`} = ${fmt(f.ingresos)} netos${f.costeAjustesCuota > 0 ? ` − ajustes de cuota est. ${fmt(f.costeAjustesCuota)} (~${f.ajustesCuotaEst.toFixed(1)} ajustes)` : ""}${f.dias !== null ? ` · ~${f.dias.toFixed(1)} días según volumen ${fmt(f.volumen ?? 0)}/día` : " · sin volumen registrado"}`),
       "",
       `Compra neta (${retornoTxt} en ${r.ciudadCrafteo}${r.esEspecialidad ? " (especialidad)" : ""}${r.bonus.diario > 0 ? ` y bono diario +${r.bonus.diario}%` : ""}:`,
     ];
@@ -695,7 +715,7 @@ function PlanCrafteo({ r: rOriginal, perfil, manual, alCambiarManual }: {
       "",
       `Compra total: ${fmt(plan.costeCompra)} · tarifa estación: ${fmt(plan.tarifaTotal)}${plan.recetaTotal > 0 ? ` · plata de receta: ${fmt(plan.recetaTotal)}` : ""} · inversión: ${fmt(plan.inversion)}`,
       plan.unidadesConFoco > 0 ? `Foco total: ${fmt(plan.focoTotal)} (${fmt(plan.unidadesConFoco)} ud con foco, ${fmt(plan.unidadesSinFoco)} sin foco)` : "Sin foco",
-      `Ingresos tras impuestos (reparto): ${fmt(ingresosReparto)} · beneficio: ${fmt(beneficioReparto)} (${fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud crafteada, ROI ${(plan.inversion > 0 ? (beneficioReparto / plan.inversion) * 100 : 0).toFixed(0)}%)`,
+      `Ingresos tras impuestos (reparto): ${fmt(ingresosReparto)}${costeAjustesReparto > 0 ? ` · ajustes de cuota est.: −${fmt(costeAjustesReparto)} (~${ajustesReparto.toFixed(1)} ajustes, ya restados)` : ""} · beneficio: ${fmt(beneficioReparto)} (${fmt(plan.unidades > 0 ? beneficioReparto / plan.unidades : 0)}/ud crafteada, ROI ${(plan.inversion > 0 ? (beneficioReparto / plan.inversion) * 100 : 0).toFixed(0)}%)`,
       "Retorno probabilístico; artefactos sin retorno.",
       ...(cantidadReparto("Black Market") > 0
         ? ["⚠️ Black Market: zonas rojas, full loot."]
@@ -782,7 +802,7 @@ function PlanCrafteo({ r: rOriginal, perfil, manual, alCambiarManual }: {
                     {f.opcion.sinPrecioApp && <> · sin precio en la app</>} · neto {fmt(f.opcion.ingresoNeto)}/ud · {f.volumen !== null ? fmt(f.volumen) : "?"}/día
                     {f.opcion.precioViejo && <> · <span className="alerta-inline">⚠️ precio viejo</span></>}
                     {(f.opcion.precioMercadoFino || f.opcion.precioAjustado) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
-                    {f.cantidad > 0 && <> · {fmt(f.ingresos)}{f.dias !== null ? <> · ~{f.dias.toFixed(1)} días</> : <> · sin volumen</>}</>}
+                    {f.cantidad > 0 && <> · {fmt(f.ingresos)}{f.costeAjustesCuota > 0 && <> − ajustes cuota est. {fmt(f.costeAjustesCuota)} (~{f.ajustesCuotaEst.toFixed(1)})</>}{f.dias !== null ? <> · ~{f.dias.toFixed(1)} días</> : <> · sin volumen</>}</>}
                     {f.volumen !== null && f.cantidad > f.volumen && f.cantidad > 0 && <> · <span className="alerta-inline">⚠️ &gt; volumen/día</span></>}
                   </span>
                 ) : (
@@ -800,7 +820,7 @@ function PlanCrafteo({ r: rOriginal, perfil, manual, alCambiarManual }: {
                 onChange={(e) => ponerCantidadReparto(f.ciudad, Number(e.target.value))} />
             </div>
           ))}
-          <p className="muted">Reparto <strong>{fmt(sumaReparto)}/{fmt(plan.unidades)}</strong> · ingresos <strong className="pos">{fmt(ingresosReparto)}</strong>{diasReparto !== null && <> · ~{diasReparto.toFixed(1)} días</>}{repartoManual && <> · vs mejor <strong className={beneficioReparto - plan.beneficio >= 0 ? "pos" : "neg"}>{beneficioReparto - plan.beneficio >= 0 ? "+" : ""}{fmt(beneficioReparto - plan.beneficio)}</strong></>}</p>
+          <p className="muted">Reparto <strong>{fmt(sumaReparto)}/{fmt(plan.unidades)}</strong> · ingresos <strong className="pos">{fmt(ingresosReparto)}</strong>{costeAjustesReparto > 0 && <> · ajustes de cuota est. <strong className="neg">−{fmt(costeAjustesReparto)}</strong> (~{ajustesReparto.toFixed(1)} ajustes, ya restados del beneficio)</>}{diasReparto !== null && <> · ~{diasReparto.toFixed(1)} días</>}{repartoManual && <> · vs mejor <strong className={beneficioReparto - plan.beneficio >= 0 ? "pos" : "neg"}>{beneficioReparto - plan.beneficio >= 0 ? "+" : ""}{fmt(beneficioReparto - plan.beneficio)}</strong></>}</p>
           {filasReparto.some((f) => f.cantidad > 0 && f.opcion?.precioViejo) && (
             <div className="aviso">⚠️ Precio viejo: {filasReparto.filter((f) => f.cantidad > 0 && f.opcion?.precioViejo).map((f) => etiquetaVenta({ ciudad: f.ciudad })).join(", ")}. Confírmalo.</div>
           )}
@@ -942,7 +962,7 @@ function DetalleResultado({ r: rBase, perfil, esFavorito, alAlternarFavorito }: 
             if (p === null) delete venta[r.venta.ciudad]; else venta[r.venta.ciudad] = p;
             setManual({ ...manual, venta });
           }} />
-        {manual.venta[r.venta.ciudad] === undefined && <> ({edadTxt(r.venta.edadHoras)})</>} · neto {fmt(r.venta.ingresoNeto)}/ud
+        {manual.venta[r.venta.ciudad] === undefined && <> ({edadTxt(r.venta.edadHoras)})</>} · neto {fmt(r.venta.ingresoNeto)}/ud{r.venta.impuesto !== undefined && <> (impuesto {(r.venta.impuesto * 100).toFixed(0)}%{perfil.premium ? " Premium" : " sin Premium"}{r.venta.setup ? ` + orden ${(r.venta.setup * 100).toFixed(1)}%` : ""})</>}
         {(r.venta.precioMercadoFino || r.venta.avisoMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
         {r.volumenDiario !== null && <> · {fmt(r.volumenDiario)}/día ahí{r.volumenTotalMercados != null && r.volumenTotalMercados !== r.volumenDiario && <> · {fmt(r.volumenTotalMercados)}/día total</>}</>}
         <br />Potencial {fmt(r.unidadesPotenciales)} ud/día
@@ -953,6 +973,7 @@ function DetalleResultado({ r: rBase, perfil, esFavorito, alAlternarFavorito }: 
           <> · sin foco: <strong className={r.beneficioSinFoco >= 0 ? "pos" : "neg"}>{r.beneficioSinFoco >= 0 ? "+" : ""}{fmt(r.beneficioSinFoco)}/ud</strong></>
         )}
         {perfil.usarFoco && r.plataPorFoco !== null && <> · {r.plataPorFoco.toFixed(1)} plata/foco</>}
+        {(r.costeAjustesCuota ?? 0) > 0 && <><br />Ajustes de cuota est.: ~{(r.ajustesCuotaEst ?? 0).toFixed(1)} ajustes al vender {fmt(r.unidadesPotenciales)} ud ahí, −{fmt(r.costeAjustesCuota ?? 0)} (ya restado del beneficio)</>}
       </p>
       {r.venta.esBlackMarket && <div className="aviso">⚠️ Black Market: zonas rojas, full loot.</div>}
       {r.avisos.length > 0 && <div className="aviso">⚠️ {r.avisos.join(" ")}</div>}
@@ -1486,7 +1507,20 @@ export default function Home() {
               ))}
             </div>
           )}
-          {!cargando && resultados.length === 0 && <div className="card vacio">Sin resultados.</div>}
+          {!cargando && resultados.length === 0 && (
+            <div className="card vacio">
+              <p>Sin resultados{perfil.edadMaxHoras > 0 ? ` con precios de hasta ${perfil.edadMaxHoras} h` : ""}.</p>
+              {perfil.edadMaxHoras > 0 && perfil.edadMaxHoras < 72 && (
+                <>
+                  <p className="muted pequeno">Suele pasar cuando la fuente lleva horas sin precios nuevos de materiales. Puedes ampliar la edad, pero revisa la antigüedad de cada precio antes de craftear.</p>
+                  <button className="secundario" onClick={() => { const p = { ...perfil, edadMaxHoras: 72 }; setPerfil(p); cargarRanking(p, orden); }}>
+                    Ver top con precios de hasta 72 h
+                  </button>
+                </>
+              )}
+              {soloZonaSegura && <p className="muted pequeno">También está activo «Solo zona segura».</p>}
+            </div>
+          )}
           {resultados.map((r, i) => (
             <details className="card objeto" key={r.id}>
               <summary>
@@ -1541,7 +1575,8 @@ type ItemPlanDia = {
   foco: number;
   beneficio: number;
   ingresos: number;
-  reparto: { ciudad: string; unidades: number; precio: number; ingresoNeto: number; volumen: number }[];
+  reparto: { ciudad: string; unidades: number; precio: number; ingresoNeto: number; volumen: number; ajustesCuotaEst: number; costeAjustesCuota: number }[];
+  costeAjustesCuota: number;
   lineas: LineaCompra[];
 };
 
@@ -1741,17 +1776,22 @@ function PlanDia({ perfil, soloZonaSegura, setSoloZonaSegura }: { perfil: Perfil
         for (const m of c.mercados) {
           if (quedan <= 0) break;
           const u = Math.min(quedan, Math.floor(m.volumen));
-          if (u > 0) { reparto.push({ ciudad: m.ciudad, unidades: u, precio: m.precio, ingresoNeto: m.ingresoNeto, volumen: m.volumen }); quedan -= u; }
+          if (u > 0) {
+            const aj = costeAjustesCuota(m.precio, u, m.volumen, m.ciudad !== "Black Market");
+            reparto.push({ ciudad: m.ciudad, unidades: u, precio: m.precio, ingresoNeto: m.ingresoNeto, volumen: m.volumen, ajustesCuotaEst: aj.ajustes, costeAjustesCuota: aj.coste });
+            quedan -= u;
+          }
         }
         // Sin desbordar: si quedan unidades por encima del volumen
         // registrado no se fuerzan en un mercado; el recorte de abajo
         // las quita del plan.
         const ingresos = reparto.reduce((s, x) => s + x.unidades * x.ingresoNeto, 0);
+        const costeAjustes = reparto.reduce((s, x) => s + x.costeAjustesCuota, 0);
         return {
           r: c.r, unidades: plan.unidades, unidadesConFoco: plan.unidadesConFoco,
           unidadesSinFoco: plan.unidadesSinFoco, inversion: plan.inversion,
-          foco: plan.focoTotal, ingresos,
-          beneficio: ingresos - plan.inversion, reparto, lineas: plan.lineas,
+          foco: plan.focoTotal, ingresos, costeAjustesCuota: costeAjustes,
+          beneficio: ingresos - plan.inversion - costeAjustes, reparto, lineas: plan.lineas,
         };
         });
       };
@@ -1905,7 +1945,7 @@ function PlanDia({ perfil, soloZonaSegura, setSoloZonaSegura }: { perfil: Perfil
       `Plan del día: invertir ${fmt(inversionTotal)} · beneficio +${fmt(beneficioTotal)}${focoTotal > 0 ? ` · foco ${fmt(focoTotal)}` : ""}${soloZonaSegura ? " · solo zona segura" : ""}`,
       "",
       ...items.map((i) =>
-        `${fmt(i.unidades)}× ${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""} (${fmt(i.unidadesConFoco)} con foco + ${fmt(i.unidadesSinFoco)} sin foco) · craftear: ${i.r.ciudadCrafteo} · vender ${i.reparto.map((x) => `${fmt(x.unidades)} en ${etiquetaVenta({ ciudad: x.ciudad })} a ${fmt(x.precio)}`).join(", ")} · inversión ${fmt(i.inversion)} · beneficio +${fmt(i.beneficio)}`),
+        `${fmt(i.unidades)}× ${i.r.nombreEs || i.r.nombre} T${i.r.tier}${i.r.enchant ? `.${i.r.enchant}` : ""} (${fmt(i.unidadesConFoco)} con foco + ${fmt(i.unidadesSinFoco)} sin foco) · craftear: ${i.r.ciudadCrafteo} · vender ${i.reparto.map((x) => `${fmt(x.unidades)} en ${etiquetaVenta({ ciudad: x.ciudad })} a ${fmt(x.precio)}`).join(", ")} · inversión ${fmt(i.inversion)}${i.costeAjustesCuota > 0 ? ` · ajustes de cuota est. −${fmt(i.costeAjustesCuota)}` : ""} · beneficio +${fmt(i.beneficio)}`),
       "",
       `Ruta (empieza en ${base}):`,
     ];
@@ -1970,6 +2010,7 @@ function PlanDia({ perfil, soloZonaSegura, setSoloZonaSegura }: { perfil: Perfil
                   <span key={x.ciudad}>{j > 0 && ", "}<strong>{fmt(x.unidades)} en {etiquetaVenta({ ciudad: x.ciudad })}</strong> a {fmt(x.precio)} <span className="pequeno">({fmt(x.volumen)}/día)</span></span>
                 ))}
                 {(i.r.venta.avisoMercadoFino ?? i.r.venta.precioMercadoFino) && <> · <span className="alerta-inline">⚠️ mercado fino</span></>}
+                {i.costeAjustesCuota > 0 && <><br />Ajustes de cuota est.: −{fmt(i.costeAjustesCuota)} (ya restado del beneficio)</>}
               </p>
               {(i.r.volumenTotalMercados ?? 99) < 50 && (
                 <div className="aviso">⚠️ Volumen bajo/sin registro: {fmt(i.r.volumenTotalMercados ?? 0)}/día registrados entre mercados con datos; no hagas más de {fmt(Math.floor(i.r.volumenTotalMercados ?? 0))}.</div>

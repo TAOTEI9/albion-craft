@@ -15,6 +15,7 @@ import { gunzipSync } from "node:zlib";
 import zonesData from "./data/zones.json";
 import type { NivelRama, Perfil } from "./profile";
 import { nombreMaterialEs } from "./nombresMaterial";
+import { costeAjustesCuota } from "./ajustesCuota";
 
 // ---------------------------------------------------------------------------
 // Datos del juego
@@ -261,6 +262,11 @@ export type ResultadoCraft = {
   unidadesConFoco: number;
   unidadesSinFoco: number;
   potencialDiario: number;
+  /** Ajustes de cuota estimados al vender las unidades potenciales en
+   *  la ciudad de venta (orden; instantánea en Black Market = 0). El
+   *  coste ya va restado de beneficioUnidad y potencialDiario. */
+  ajustesCuotaEst: number;
+  costeAjustesCuota: number;
   factorLimitante: "volumen" | "capital" | "foco" | "sin-limite";
   avisos: string[];
 };
@@ -1196,6 +1202,8 @@ export function calcularCraft(
     unidadesConFoco: 0,
     unidadesSinFoco: 0,
     potencialDiario: 0,
+    ajustesCuotaEst: 0,
+    costeAjustesCuota: 0,
     factorLimitante: "sin-limite",
     avisos,
   };
@@ -1430,15 +1438,34 @@ export function aplicarVolumen(
   } else if (conFocoViable && resultado.beneficioSinFoco <= 0) {
     factorLimitante = "foco";
   }
+  // Ajustes de cuota: vender con orden una cantidad grande frente al
+  // volumen diario obliga a bajar el precio varias veces, y cada ajuste
+  // cuesta 2,5% del valor restante de la orden. Se estima según
+  // cantidad/volumen y se resta del beneficio (ver lib/ajustesCuota.ts).
+  // El impuesto (4% Premium / 8% sin) y el 2,5% de crear la orden ya van
+  // en ingresoNeto; esto es el coste extra de modificarla.
+  const { ajustes, coste: costeAjustes } = costeAjustesCuota(
+    resultado.venta.precio, unidades, volumenDiario,
+    resultado.venta.modo === "orden",
+  );
+  const costeAjusteUnidad = unidades > 0 ? costeAjustes / unidades : 0;
+  const beneficioUnidad = resultado.beneficioUnidad - costeAjusteUnidad;
   return {
     ...resultado,
     volumenDiario,
     unidadesPotenciales: unidades,
     unidadesConFoco,
     unidadesSinFoco,
+    beneficioUnidad,
+    beneficioConFoco: resultado.beneficioConFoco - costeAjusteUnidad,
+    beneficioSinFoco: resultado.beneficioSinFoco - costeAjusteUnidad,
+    roi: resultado.costeUnidad > 0 ? beneficioUnidad / resultado.costeUnidad : 0,
     potencialDiario:
       unidadesConFoco * resultado.beneficioConFoco +
-      unidadesSinFoco * resultado.beneficioSinFoco,
+      unidadesSinFoco * resultado.beneficioSinFoco -
+      costeAjustes,
+    ajustesCuotaEst: ajustes,
+    costeAjustesCuota: costeAjustes,
     factorLimitante,
   };
 }
