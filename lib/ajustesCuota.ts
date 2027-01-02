@@ -7,7 +7,7 @@
 // Modelo estimado (no hay dato público de ajustes reales):
 // - Hasta el 25% del volumen diario del mercado: 0 ajustes esperados.
 // - A partir de ahí crecen con la ratio cantidad/volumen:
-//   vender un día entero (ratio 1) ≈ 1,5 ajustes; dos días ≈ 3,5.
+//   vender un día entero (ratio 1) = 2 ajustes; dos días = 4.
 //   Tope 6 ajustes.
 // - Cada ajuste cuesta 2,5% del valor que quede en la orden; se supone
 //   que de media queda el 75% sin vender cuando se ajusta.
@@ -17,7 +17,8 @@ export function ajustesEsperados(cantidad: number, volumenDiario: number | null)
   if (!volumenDiario || volumenDiario <= 0 || cantidad <= 0) return 0;
   const ratio = cantidad / volumenDiario;
   if (ratio <= 0.25) return 0;
-  return Math.min(6, 2 * (ratio - 0.25));
+  if (ratio <= 1) return (ratio - 0.25) * (2 / 0.75);
+  return Math.min(6, 2 * ratio);
 }
 
 export function costeAjustesCuota(
